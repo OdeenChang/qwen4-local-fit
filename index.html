@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Qwen4-35B-A3B Local Fit &amp; Offload Calculator — Exact 3-Tier VRAM / RAM / Engram SSD Planner</title>
+  <meta name="description" content="Exact GGUF tensor calculator for Qwen4-35B-A3B. Compute optimal GPU VRAM, System RAM, and Engram NVMe SSD offloading, hybrid DeltaNet+QSA KV cache size, and copy-paste llama.cpp -ot commands for 8GB–64GB hardware." />
+  <meta property="og:title" content="Qwen4-35B-A3B Local Fit &amp; Offload Calculator" />
+  <meta property="og:description" content="Byte-exact GGUF tensor planner for Qwen4-35B-A3B: Hybrid DeltaNet+QSA KV math, Engram SSD offload, and optimal MoE -ot flags for llama.cpp." />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div>
+        <div class="hero-badge-row">
+          <span class="pill accent">Qwen4-35B-A3B · Apache-2.0</span>
+          <span class="pill green">Parsed from 21 Official GGUF Headers</span>
+          <span class="pill purple">30 DeltaNet + 10 QSA + 20.5B Engram</span>
+        </div>
+        <h1>Qwen4-35B-A3B Local Fit &amp; Offload Calculator</h1>
+        <p class="subtitle">
+          Generic VRAM calculators get Qwen4 completely wrong because they ignore <strong>3:1 Hybrid Attention KV</strong> (4× smaller than dense GQA),
+          <strong>82–88% MoE Routed Expert splitting (<code>-ot</code>)</strong>, and <strong>NVMe SSD Engram lazy-loading (<code>--lazy-mode auto</code>)</strong>.
+          Enter your GPU, RAM, and NVMe specs to get exact 3-tier math and a copy-paste <code>llama.cpp</code> command.
+        </p>
+      </div>
+      <div class="hero-links">
+        <a id="githubLink" class="btn" href="https://github.com/OdeenChang/qwen4-local-fit" target="_blank" rel="noopener">★ Star on GitHub</a>
+        <a class="btn primary" href="#matrix-section">Compare All 21 Quants</a>
+      </div>
+    </header>
+
+    <div class="presets-bar" id="presetsBar">
+      <span class="presets-label">Quick Presets:</span>
+    </div>
+
+    <div class="grid-main">
+      <!-- LEFT: Controls -->
+      <aside>
+        <div class="card">
+          <div class="card-title">
+            <span>1. Hardware Specs</span>
+            <span class="mono muted" id="archModeBadge">Discrete 3-Tier</span>
+          </div>
+
+          <label class="toggle-row">
+            <span>
+              <strong>Unified Memory (Apple Silicon / APU)</strong>
+              <span class="toggle-sub">Shared GPU + CPU memory pool (~75% wired limit)</span>
+            </span>
+            <input type="checkbox" id="unifiedCheck" />
+          </label>
+
+          <div class="field" id="vramField">
+            <div class="field-header">
+              <label for="vramRange">GPU VRAM</label>
+              <span class="field-val" id="vramVal">8 GB</span>
+            </div>
+            <input type="range" id="vramRange" min="0" max="96" step="2" value="8" />
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="ramRange" id="ramLabel">System RAM</label>
+              <span class="field-val" id="ramVal">16 GB</span>
+            </div>
+            <input type="range" id="ramRange" min="8" max="256" step="4" value="16" />
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <div class="field-header">
+                <label for="osReserve">OS / Desktop Reserve</label>
+              </div>
+              <select id="osReserve">
+                <option value="0.6">0.6 GB VRAM / 3 GB RAM (Headless)</option>
+                <option value="1.2" selected>1.2 GB VRAM / 4.5 GB RAM (Desktop)</option>
+                <option value="2.0">2.0 GB VRAM / 6 GB RAM (Heavy Apps)</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-header">
+                <label for="storageType">Storage for Engram</label>
+              </div>
+              <select id="storageType">
+                <option value="nvme4" selected>PCIe Gen4/5 NVMe (~4–7 GB/s)</option>
+                <option value="nvme3">PCIe Gen3 NVMe (~2–3 GB/s)</option>
+                <option value="sata">SATA SSD / HDD (Slow!)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">2. Quantization &amp; Runtime</div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="quantSelect">GGUF Quantization</label>
+              <span class="field-val" id="quantBbBadge">11.87 GB</span>
+            </div>
+            <select id="quantSelect"></select>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="engramSelect">Engram Table (<code>--ple</code>)</label>
+              <span class="field-val" id="engramBadge">11.52 GB</span>
+            </div>
+            <select id="engramSelect"></select>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <div class="field-header">
+                <label for="ctxSelect">Context Length</label>
+              </div>
+              <select id="ctxSelect">
+                <option value="8192">8K tokens</option>
+                <option value="16384">16K tokens</option>
+                <option value="32768" selected>32K tokens</option>
+                <option value="65536">64K tokens</option>
+                <option value="131072">128K tokens</option>
+                <option value="262144">256K tokens</option>
+                <option value="524288">512K tokens</option>
+                <option value="1048576">1M (Native Max)</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-header">
+                <label for="kvType">KV Cache Quant</label>
+              </div>
+              <select id="kvType">
+                <option value="f16">FP16 (Exact)</option>
+                <option value="q8_0" selected>Q8_0 (Recommended)</option>
+                <option value="q4_0">Q4_0 (Ultra-Compact)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <div class="field-header">
+                <label for="offloadMode">Offload Strategy</label>
+              </div>
+              <select id="offloadMode">
+                <option value="moe_ot" selected>MoE-Aware (-ot) ★ Best</option>
+                <option value="naive_ngl">Naive Layer Split (-ngl)</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-header">
+                <label for="reasoningMode">Sampling Preset</label>
+              </div>
+              <select id="reasoningMode">
+                <option value="thinking" selected>Thinking (default)</option>
+                <option value="nonthinking">Non-Thinking (fast)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>
+              <strong>Engram Lazy SSD Mode (<code>--lazy-mode auto</code>)</strong>
+              <span class="toggle-sub">Keep 11.5–41 GB n-gram table on NVMe instead of RAM</span>
+            </span>
+            <input type="checkbox" id="engramSsdCheck" checked />
+          </label>
+
+          <label class="toggle-row">
+            <span>
+              <strong>Vision Encoder (<code>mmproj-BF16</code>, +0.90 GB)</strong>
+              <span class="toggle-sub">Enable image &amp; video multimodal input</span>
+            </span>
+            <input type="checkbox" id="visionCheck" />
+          </label>
+
+          <label class="toggle-row">
+            <span>
+              <strong>MTP Speculative Decoding (<code>--spec-type draft-mtp</code>)</strong>
+              <span class="toggle-sub">Built-in layer 40 on Unsloth; +1.29 GB sidecar on ggml</span>
+            </span>
+            <input type="checkbox" id="mtpCheck" />
+          </label>
+        </div>
+      </aside>
+
+      <!-- RIGHT: Live Analysis -->
+      <main>
+        <div id="verdictBanner" class="verdict hybrid">
+          <div>
+            <div class="verdict-title" id="verdictTitle">Loading...</div>
+            <p class="verdict-desc" id="verdictDesc"></p>
+          </div>
+          <button class="btn primary" id="autoBestBtn" title="Pick highest quality quant that fits safely">Auto-Pick Best Quant</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">GPU VRAM Used</div>
+            <div class="kpi-val" id="kpiVram">—</div>
+            <div class="kpi-sub" id="kpiVramSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">System RAM Used</div>
+            <div class="kpi-val" id="kpiRam">—</div>
+            <div class="kpi-sub" id="kpiRamSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Hybrid KV + SSM</div>
+            <div class="kpi-val" id="kpiKv">—</div>
+            <div class="kpi-sub" id="kpiKvSub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Est. Decode Speed</div>
+            <div class="kpi-val" id="kpiSpeed">—</div>
+            <div class="kpi-sub" id="kpiSpeedSub">—</div>
+          </div>
+        </div>
+
+        <!-- 3-Tier Memory Visualizer -->
+        <div class="card">
+          <div class="card-title">
+            <span>3-Tier Memory Placement Breakdown</span>
+            <span class="mono muted" id="placementSummary">—</span>
+          </div>
+
+          <div class="tier-block" id="tierVramBlock">
+            <div class="tier-top">
+              <span class="tier-name">Tier 1 · GPU VRAM</span>
+              <span class="tier-num" id="tierVramText">—</span>
+            </div>
+            <div class="bar-track" id="tierVramBar"></div>
+          </div>
+
+          <div class="tier-block">
+            <div class="tier-top">
+              <span class="tier-name" id="tierRamName">Tier 2 · System RAM</span>
+              <span class="tier-num" id="tierRamText">—</span>
+            </div>
+            <div class="bar-track" id="tierRamBar"></div>
+          </div>
+
+          <div class="tier-block">
+            <div class="tier-top">
+              <span class="tier-name">Tier 3 · NVMe SSD (Lazy-Loaded Engram)</span>
+              <span class="tier-num" id="tierSsdText">—</span>
+            </div>
+            <div class="bar-track" id="tierSsdBar"></div>
+          </div>
+
+          <div class="legend">
+            <span class="legend-item"><i class="dot seg-nonexp"></i>Non-Expert Backbone (Attn + DeltaNet + Shared + Embd)</span>
+            <span class="legend-item"><i class="dot seg-routed"></i>Routed MoE Experts (256 experts)</span>
+            <span class="legend-item"><i class="dot seg-kv"></i>Hybrid KV + DeltaNet SSM State</span>
+            <span class="legend-item"><i class="dot seg-extra"></i>Compute Buffer / Vision / MTP</span>
+            <span class="legend-item"><i class="dot seg-engram"></i>Engram 20.5B N-Gram Table</span>
+            <span class="legend-item"><i class="dot seg-os"></i>OS Reserve</span>
+          </div>
+
+          <div class="callout" id="hybridCallout"></div>
+        </div>
+
+        <!-- Copy-Paste Commands -->
+        <div class="card">
+          <div class="card-title">
+            <span>Ready-to-Run Commands (<code>llama.cpp</code> b12973+)</span>
+            <span class="mono muted" id="strategyBadge">MoE-Aware -ot</span>
+          </div>
+
+          <div class="cmd-header">
+            <span class="cmd-label">1. Download exact files (Hugging Face CLI)</span>
+            <button class="btn sm" data-copy="cmdDownload">Copy</button>
+          </div>
+          <pre class="cmd" id="cmdDownload"></pre>
+
+          <div class="cmd-header">
+            <span class="cmd-label">2. Launch <code>llama-server</code> (OpenAI-compatible API + WebUI on :8080)</span>
+            <button class="btn sm" data-copy="cmdServe">Copy</button>
+          </div>
+          <pre class="cmd" id="cmdServe"></pre>
+        </div>
+
+        <!-- Contextual Cloud Alternative -->
+        <div class="card" id="cloudCard">
+          <div class="card-title">
+            <span id="cloudTitle">Need Full-Speed Q4_K_XL / Q8_0 or 256K+ Context?</span>
+            <span class="mono muted">No hardware upgrade needed</span>
+          </div>
+          <p class="dim" style="margin:0 0 8px; font-size:13px;" id="cloudIntro">
+            When local offloading dips below interactive speed or hits RAM limits, spinning up an on-demand 24GB/48GB GPU or serverless API is often cheaper than upgrading RAM/GPU.
+          </p>
+          <div class="cloud-grid" id="cloudGrid"></div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Real Hardware Benchmarks Section -->
+    <section class="card" style="margin-top: 22px;" id="bench-section">
+      <div class="card-title">
+        <span>Real Hardware Verification · RTX 5060 8GB Laptop + 14 GiB Usable RAM + NVMe</span>
+        <span class="pill green" id="benchStatusPill">Measured on Real Hardware</span>
+      </div>
+      <p class="dim" style="margin: 0 0 12px; font-size: 13.5px;" id="benchSummaryText"></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Configuration</th>
+              <th>Quant &amp; Offload</th>
+              <th>Context</th>
+              <th>Peak VRAM</th>
+              <th>Peak RAM</th>
+              <th>Prefill (tok/s)</th>
+              <th>Decode (tok/s)</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody id="benchBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- All 21 Quants Comparison Matrix -->
+    <section class="card" style="margin-top: 20px;" id="matrix-section">
+      <div class="card-title">
+        <span>All 21 Official Qwen4-35B-A3B GGUFs — Compatibility for Your Hardware</span>
+        <span class="mono muted">Click any row to load into calculator</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Quant</th>
+              <th>Source</th>
+              <th>Backbone</th>
+              <th>Non-Exp</th>
+              <th>Routed MoE</th>
+              <th>Engram</th>
+              <th>GPU Routed Layers</th>
+              <th>Est. Speed</th>
+              <th>Fit Verdict</th>
+            </tr>
+          </thead>
+          <tbody id="matrixBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <div>
+        Built by <a id="authorLink" href="https://github.com/OdeenChang" target="_blank" rel="noopener">Yuyang Zhang (OdeenChang)</a> ·
+        100% client-side, zero tracking · Tensor sizes parsed directly from official <code>unsloth/Qwen4-35B-A3B-GGUF</code> &amp; <code>ggml-org/Qwen4-35B-A3B-GGUF</code> headers.
+      </div>
+      <div>
+        <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" target="_blank" rel="noopener">Qwen4-35B-A3B HF</a> ·
+        <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener">llama.cpp</a> ·
+        <a href="https://unsloth.ai/docs/models/qwen4" target="_blank" rel="noopener">Unsloth Guide</a>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

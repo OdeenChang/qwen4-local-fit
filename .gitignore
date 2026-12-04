@@ -1,0 +1,10 @@
+# Never commit downloaded models, binaries, or scratch probes
+bench/models/
+bench/llama-bin/
+bench/results/_nvme_probe.bin
+*.gguf
+*.gguf_file
+*.part
+*.tmp
+.DS_Store
+__pycache__/
