@@ -509,6 +509,33 @@ function initUI() {
   $("authorLink").href = SITE_CONFIG.authorUrl;
   $("authorLink").textContent = SITE_CONFIG.authorName;
 
+  // Optional Support / Tip button
+  if (SITE_CONFIG.support && SITE_CONFIG.support.enabled) {
+    $("supportLink").href = SITE_CONFIG.support.url;
+    $("supportLink").textContent = SITE_CONFIG.support.buttonText;
+    $("supportLink").style.display = "inline-flex";
+  } else if ($("supportLink")) {
+    $("supportLink").style.display = "none";
+  }
+
+  // CLI Auto-Tuner Toolkit CTA
+  if (SITE_CONFIG.toolkitCta && SITE_CONFIG.toolkitCta.enabled) {
+    $("toolkitCard").style.display = "block";
+    $("toolkitTitle").textContent = SITE_CONFIG.toolkitCta.title;
+    $("toolkitSub").textContent = SITE_CONFIG.toolkitCta.subtitle;
+    $("toolkitBtn").textContent = SITE_CONFIG.toolkitCta.buttonText;
+    $("toolkitBtn").href = SITE_CONFIG.toolkitCta.url;
+  }
+
+  // Optional zero-cookie GoatCounter analytics
+  if (SITE_CONFIG.analytics && SITE_CONFIG.analytics.goatcounterCode) {
+    const sc = document.createElement("script");
+    sc.async = true;
+    sc.dataset.goatcounter = `https://${SITE_CONFIG.analytics.goatcounterCode}.goatcounter.com/count`;
+    sc.src = "//gc.zgo.at/count.js";
+    document.head.appendChild(sc);
+  }
+
   // Populate Presets
   const pbar = $("presetsBar");
   for (const p of HARDWARE_PRESETS) {
@@ -555,7 +582,7 @@ function initUI() {
     a.className = "cloud-card";
     a.href = c.url;
     a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    a.rel = "sponsored noopener noreferrer";
     a.innerHTML = `
       <div class="cloud-head"><span>${c.name}</span><span class="cloud-badge">${c.badge}</span></div>
       <p class="cloud-desc">${c.desc}</p>

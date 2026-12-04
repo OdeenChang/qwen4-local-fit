@@ -4,6 +4,20 @@ export const SITE_CONFIG = {
   githubRepo: "https://github.com/OdeenChang/qwen4-local-fit",
   authorName: "Yuyang Zhang (OdeenChang)",
   authorUrl: "https://github.com/OdeenChang",
+
+  // Optional free privacy-friendly analytics (https://www.goatcounter.com/)
+  // Set goatcounterCode to e.g. "qwen4fit" to enable zero-cookie pageview & click stats.
+  analytics: {
+    goatcounterCode: ""
+  },
+
+  // Optional tip / support button (Ko-fi / Buy Me a Coffee / GitHub Sponsors)
+  support: {
+    enabled: true,
+    buttonText: "☕ Support This Tool",
+    url: "https://github.com/OdeenChang/qwen4-local-fit" // Replace with your Ko-fi / GitHub Sponsors URL
+  },
+
   // Cloud GPU & API referral links (shown contextually when local hardware is tight or slow)
   affiliates: {
     runpod: {
@@ -22,15 +36,16 @@ export const SITE_CONFIG = {
       name: "OpenRouter API",
       badge: "Pay-per-token",
       desc: "Instant Qwen4-35B-A3B API with 1M context, zero setup",
-      url: "https://openrouter.ai/" // Replace with your OpenRouter link
+      url: "https://openrouter.ai/" // Replace with your OpenRouter referral URL
     }
   },
-  // Optional digital product / tip link (Gumroad / Lemon Squeezy / Ko-fi)
+
+  // Digital product / CLI Auto-Tuner Kit (GitHub raw download or Ko-fi / Gumroad PWYW $0+)
   toolkitCta: {
     enabled: true,
-    title: "Qwen4 Low-VRAM Auto-Tuner & Benchmark Kit",
-    subtitle: "Bash/Python scripts that probe your exact GPU/RAM/NVMe, auto-select optimal -ot expert split, and log tok/s + NVMe I/O.",
-    buttonText: "Get Free / Pay-What-You-Want on GitHub",
-    url: "https://github.com/OdeenChang/qwen4-local-fit"
+    title: "⚡ Qwen4-35B-A3B CLI Auto-Tuner Script (Free / Pay-What-You-Want)",
+    subtitle: "Zero-dependency Python 3 script that auto-detects your NVIDIA/AMD/Apple GPU, usable RAM & threads, and prints all 3 tuned llama-server commands (-ot, --cpu-moe --moe-cache-mib, and --fit on).",
+    buttonText: "Download Auto-Tuner Kit",
+    url: "https://github.com/OdeenChang/qwen4-local-fit/blob/main/tools/qwen4_auto_tuner.py" // Replace with Ko-fi / Gumroad PWYW link once live
   }
 };
