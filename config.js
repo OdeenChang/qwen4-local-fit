@@ -5,10 +5,9 @@ export const SITE_CONFIG = {
   authorName: "Yuyang Zhang (OdeenChang)",
   authorUrl: "https://github.com/OdeenChang",
 
-  // Optional free privacy-friendly analytics (https://www.goatcounter.com/)
-  // Set goatcounterCode to e.g. "qwen4fit" to enable zero-cookie pageview & click stats.
+  // Free privacy-friendly analytics (https://odeen.goatcounter.com/)
   analytics: {
-    goatcounterCode: ""
+    goatcounterCode: "odeen"
   },
 
   // Optional tip / support button (Ko-fi / Buy Me a Coffee / GitHub Sponsors)

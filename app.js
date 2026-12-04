@@ -532,7 +532,7 @@ function initUI() {
     const sc = document.createElement("script");
     sc.async = true;
     sc.dataset.goatcounter = `https://${SITE_CONFIG.analytics.goatcounterCode}.goatcounter.com/count`;
-    sc.src = "//gc.zgo.at/count.js";
+    sc.src = "https://gc.zgo.at/count.js";
     document.head.appendChild(sc);
   }
 
