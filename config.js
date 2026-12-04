@@ -29,7 +29,7 @@ export const SITE_CONFIG = {
       name: "Vast.ai",
       badge: "~$0.22/hr Spot GPU",
       desc: "Lowest-cost 24GB/48GB cloud GPUs for 256K+ context",
-      url: "https://vast.ai/" // Replace with your Vast.ai referral URL
+      url: "https://cloud.vast.ai/?ref_id=895877"
     },
     openrouter: {
       name: "OpenRouter API",
