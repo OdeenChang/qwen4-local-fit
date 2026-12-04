@@ -14,8 +14,8 @@ export const SITE_CONFIG = {
   // Optional tip / support button (Ko-fi / Buy Me a Coffee / GitHub Sponsors)
   support: {
     enabled: true,
-    buttonText: "☕ Support This Tool",
-    url: "https://github.com/OdeenChang/qwen4-local-fit" // Replace with your Ko-fi / GitHub Sponsors URL
+    buttonText: "☕ Support on Ko-fi",
+    url: "https://ko-fi.com/odeenzhang"
   },
 
   // Cloud GPU & API referral links (shown contextually when local hardware is tight or slow)
