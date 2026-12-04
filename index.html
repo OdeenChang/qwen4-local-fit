@@ -16,7 +16,7 @@
       <div>
         <div class="hero-badge-row">
           <span class="pill accent">Qwen4-35B-A3B · Apache-2.0</span>
-          <span class="pill green">v2 · Now with --moe-cache-mib &amp; --fit on</span>
+          <span class="pill green">v2.1 · Fixed --cpu-moe + --moe-cache-mib &amp; --fit off</span>
           <span class="pill purple">Parsed from 21 Official GGUF Headers</span>
         </div>
         <h1>Qwen4-35B-A3B Local Fit &amp; Offload Calculator</h1>
@@ -146,8 +146,9 @@
                 <label for="offloadMode">Offload Strategy</label>
               </div>
               <select id="offloadMode">
-                <option value="moe_cache" selected>Dynamic MoE Cache (--moe-cache-mib) ★ New</option>
-                <option value="moe_ot">Static MoE Layer Split (-ot)</option>
+                <option value="moe_ot" selected>Static MoE Layer Split (-ot, --fit off) ★ Best Desktop UX</option>
+                <option value="moe_cache">Dynamic MoE GPU Cache (--cpu-moe --moe-cache-mib)</option>
+                <option value="fit_auto">Auto-Fit + MoE Cache (--fit on --moe-cache-mib)</option>
                 <option value="naive_ngl">Naive Layer Split (-ngl)</option>
               </select>
             </div>
@@ -170,14 +171,14 @@
               </div>
               <input type="range" id="moeCacheRange" min="0" max="16384" step="256" value="0" />
             </div>
-            <div class="field">
+            <div class="field" id="fitTargetField">
               <div class="field-header">
                 <label for="fitTargetSelect"><code>--fit-target</code> Margin</label>
               </div>
               <select id="fitTargetSelect">
                 <option value="256">256 MiB (Aggressive)</option>
                 <option value="512" selected>512 MiB (Balanced)</option>
-                <option value="1024">1024 MiB (Conservative)</option>
+                <option value="1024">1024 MiB (Desktop-Safe)</option>
               </select>
             </div>
           </div>
@@ -320,6 +321,7 @@
             <button class="btn sm" data-copy="cmdServe">Copy</button>
           </div>
           <pre class="cmd" id="cmdServe"></pre>
+          <p class="dim" id="cmdHint" style="margin:8px 0 0; font-size:12px;"></p>
         </div>
 
         <!-- Contextual Cloud Alternative -->

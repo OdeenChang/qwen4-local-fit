@@ -134,12 +134,14 @@ export function evaluateConfig(state, quant) {
     cpuEngram = engramSsd ? engramRamHotCache : engram.gb;
     nglFlag = 0;
     gpuRoutedLayers = 0;
-  } else if (offloadMode === "moe_cache") {
-    // Dynamic MoE GPU Cache (--fit on --fit-target N --moe-cache-mib M)
+  } else if (offloadMode === "moe_cache" || offloadMode === "fit_auto") {
+    // moe_cache: explicit -ngl 99 --cpu-moe --fit off --moe-cache-mib M (ZERO conflict with --fit on!)
+    // fit_auto:  --fit on --fit-target N with conservative --moe-cache-mib (auto capped at 2048 MiB)
     const baseGpu = nonExpTotal + cacheGB + extraGB;
+    const isFitAuto = (offloadMode === "fit_auto");
     const fitMarginGB = fitTargetMiB / 1024;
     if (usableVram >= baseGpu + quant.routedExpsGB) {
-      // Full model fits 100% in VRAM — no dynamic MoE cache needed
+      // Full model fits 100% in VRAM — no MoE cache needed
       gpuNonExp = nonExpTotal;
       gpuRouted = quant.routedExpsGB;
       gpuCache = cacheGB;
@@ -148,26 +150,45 @@ export function evaluateConfig(state, quant) {
       gpuRoutedLayers = nLayers;
       gpuFullLayers = nLayers;
       nglFlag = 99;
-      useFitMode = true;
+      useFitMode = isFitAuto;
       effectiveMoeCacheMiB = 0;
     } else if (usableVram >= baseGpu) {
-      // All non-experts + KV on GPU; routed experts reside in host RAM; remaining VRAM feeds dynamic --moe-cache-mib!
       gpuNonExp = nonExpTotal;
       gpuCache = cacheGB;
       gpuExtra = extraGB;
-      const freeForCacheGB = Math.max(0, usableVram - baseGpu - Math.max(0, fitMarginGB - 0.25));
-      const autoMiB = Math.min(
-        Math.ceil(quant.routedExpsGB * 1024 / 256) * 256,
-        Math.floor((freeForCacheGB * 1024) / 256) * 256
-      );
-      effectiveMoeCacheMiB = moeCacheMiB > 0 ? moeCacheMiB : Math.max(0, autoMiB);
-      gpuRouted = effectiveMoeCacheMiB / 1024; // Dynamic GPU MoE expert cache footprint
-      cpuRouted = quant.routedExpsGB;         // Full routed experts remain resident in host RAM
-      gpuRoutedLayers = Math.min(nLayers, Math.round((gpuRouted / Math.max(0.01, quant.routedExpsGB)) * nLayers));
-      gpuFullLayers = nLayers;
-      useFitMode = true;
-      nglFlag = 99;
-      otFlag = "";
+      if (isFitAuto) {
+        // --fit on packs static layers up to (usableVram - fitMargin), so keep --moe-cache-mib conservative (auto <= 2048 MiB)
+        const availAfterFitGB = Math.max(0, usableVram - baseGpu - fitMarginGB);
+        const autoCacheGB = Math.min(2.0, availAfterFitGB * 0.45);
+        const autoMiB = Math.floor((autoCacheGB * 1024) / 256) * 256;
+        effectiveMoeCacheMiB = moeCacheMiB > 0 ? moeCacheMiB : Math.max(0, autoMiB);
+        const cacheGBUsed = effectiveMoeCacheMiB / 1024;
+        const staticFitGB = Math.max(0, Math.min(quant.routedExpsGB, availAfterFitGB - cacheGBUsed));
+        gpuRouted = staticFitGB + cacheGBUsed;
+        cpuRouted = Math.max(0, quant.routedExpsGB - staticFitGB);
+        gpuRoutedLayers = Math.min(nLayers, Math.round((staticFitGB / Math.max(0.01, quant.routedExpsGB)) * nLayers));
+        gpuFullLayers = nLayers;
+        useFitMode = true;
+        nglFlag = 99;
+        otFlag = "";
+      } else {
+        // Pure Dynamic MoE Cache: ALL routed experts on CPU (--cpu-moe --fit off), free VRAM -> --moe-cache-mib
+        // Leave 0.75 GB allocator headroom and cap Auto at 4096 MiB to stay safe under Vulkan/RADV max buffer budgets
+        const freeForCacheGB = Math.max(0, usableVram - baseGpu - 0.75);
+        const autoMiB = Math.min(
+          4096,
+          Math.ceil(quant.routedExpsGB * 1024 / 256) * 256,
+          Math.floor((freeForCacheGB * 1024) / 256) * 256
+        );
+        effectiveMoeCacheMiB = moeCacheMiB > 0 ? moeCacheMiB : Math.max(0, autoMiB);
+        gpuRouted = effectiveMoeCacheMiB / 1024;
+        cpuRouted = quant.routedExpsGB;
+        gpuRoutedLayers = Math.min(nLayers, Math.round((gpuRouted / Math.max(0.01, quant.routedExpsGB)) * nLayers));
+        gpuFullLayers = nLayers;
+        useFitMode = false;
+        nglFlag = 99;
+        otFlag = "--cpu-moe";
+      }
     } else {
       // Fallback: VRAM too small for all non-experts + KV
       const fixedGpu = quant.embdOutGB + extraGB;
@@ -186,7 +207,9 @@ export function evaluateConfig(state, quant) {
       cpuRouted = quant.routedExpsGB;
       gpuRoutedLayers = 0;
       gpuFullLayers = kNonExp;
-      useFitMode = true;
+      useFitMode = isFitAuto;
+      nglFlag = kNonExp;
+      otFlag = isFitAuto ? "" : "--cpu-moe";
       effectiveMoeCacheMiB = 0;
     }
     cpuEngram = engramSsd ? engramRamHotCache : engram.gb;
@@ -296,12 +319,13 @@ export function evaluateConfig(state, quant) {
   const ramBW = state.ramBW || (ramGB >= 64 ? 80 : 65);
   let effectiveCpuRouted = cpuRouted;
   let effectiveGpuRouted = gpuRouted;
-  if (offloadMode === "moe_cache" && effectiveMoeCacheMiB > 0 && cpuRouted > 0) {
-    // Dynamic LRU GPU cache captures hot experts across all 40 layers (Zipf locality exponent ~0.68)
-    const cacheFrac = Math.min(1, (effectiveMoeCacheMiB / 1024) / Math.max(0.01, quant.routedExpsGB));
-    const hitRate = Math.min(0.95, Math.pow(cacheFrac, 0.68));
-    effectiveGpuRouted = quant.routedExpsGB * hitRate;
-    effectiveCpuRouted = quant.routedExpsGB * (1 - hitRate);
+  if ((offloadMode === "moe_cache" || offloadMode === "fit_auto") && effectiveMoeCacheMiB > 0 && cpuRouted > 0) {
+    // Dynamic LRU GPU cache captures hot experts across CPU-resident layers (Zipf locality exponent ~0.68)
+    const cacheFrac = Math.min(1, (effectiveMoeCacheMiB / 1024) / Math.max(0.01, cpuRouted));
+    const hitRate = Math.min(0.92, Math.pow(cacheFrac, 0.68));
+    const staticGpuRouted = Math.max(0, quant.routedExpsGB - cpuRouted);
+    effectiveGpuRouted = staticGpuRouted + cpuRouted * hitRate;
+    effectiveCpuRouted = cpuRouted * (1 - hitRate);
   }
   const gpuActiveGB = (gpuNonExp * 0.72) + (effectiveGpuRouted * (8 / 256) * 1.25) + (gpuCache > 0 ? 0.04 : 0);
   const cpuNonExpRead = cpuNonExp * 0.85;
@@ -401,9 +425,12 @@ function buildCommands(state, quant, res) {
       lines.push(`  --moe-cache-mib ${res.effectiveMoeCacheMiB} \\`);
     }
   } else {
-    lines.push(`  -ngl ${res.nglFlag} -fa on --jinja \\`);
+    lines.push(`  -ngl ${res.nglFlag} --fit off -fa on --jinja \\`);
     if (res.otFlag) {
       lines.push(`  ${res.otFlag} \\`);
+    }
+    if (res.effectiveMoeCacheMiB > 0) {
+      lines.push(`  --moe-cache-mib ${res.effectiveMoeCacheMiB} \\`);
     }
   }
   const loadFlag = state.loadModeNone ? `--load-mode none ` : ``;
@@ -466,7 +493,7 @@ const state = {
   engramId: "bundled",
   ctx: 32768,
   kvType: "q8_0",
-  offloadMode: "moe_cache",
+  offloadMode: "moe_ot",
   moeCacheMiB: 0,
   fitTargetMiB: 512,
   loadModeNone: true,
@@ -588,7 +615,9 @@ function syncControlsFromState() {
   $("engramSelect").value = state.engramId;
   $("offloadMode").value = state.offloadMode;
   $("moeCacheRange").value = state.moeCacheMiB;
-  $("moeCacheControls").style.display = (!state.unified && state.offloadMode === "moe_cache") ? "grid" : "none";
+  const showCache = (!state.unified && (state.offloadMode === "moe_cache" || state.offloadMode === "fit_auto"));
+  $("moeCacheControls").style.display = showCache ? "grid" : "none";
+  $("fitTargetField").style.display = (state.offloadMode === "fit_auto") ? "block" : "none";
   $("loadModeNoneCheck").checked = state.loadModeNone;
   $("mtpDepthField").style.display = state.mtp ? "block" : "none";
   $("mtpDraftSelect").value = String(state.mtpDraftMax);
@@ -656,8 +685,10 @@ function update() {
   $("strategyBadge").textContent = state.unified
     ? "Unified Memory"
     : (state.offloadMode === "moe_cache"
-        ? (res.effectiveMoeCacheMiB > 0 ? `Dynamic --moe-cache-mib ${res.effectiveMoeCacheMiB}` : "--fit on (Full GPU)")
-        : (state.offloadMode === "moe_ot" ? "Static MoE -ot" : "Naive -ngl"));
+        ? (res.effectiveMoeCacheMiB > 0 ? `--cpu-moe --fit off --moe-cache-mib ${res.effectiveMoeCacheMiB}` : "--fit off (Full GPU)")
+        : (state.offloadMode === "fit_auto"
+            ? `--fit on (${state.fitTargetMiB} MiB) + cache ${res.effectiveMoeCacheMiB} MiB`
+            : (state.offloadMode === "moe_ot" ? "Static MoE -ot (--fit off)" : "Naive -ngl")));
 
   // Verdict Banner
   const vb = $("verdictBanner");
@@ -745,6 +776,13 @@ function update() {
   const cmds = buildCommands(state, quant, res);
   $("cmdDownload").textContent = cmds.dlCmd;
   $("cmdServe").textContent = cmds.serveCmd;
+  $("cmdHint").innerHTML = state.offloadMode === "moe_ot"
+    ? `<strong>Desktop UX tip:</strong> Explicit <code>-ot</code> + <code>--fit off</code> leaves fixed VRAM headroom for your OS compositor (Wayland/X11/WDDM), avoiding UI stutters seen with aggressive <code>--fit on</code>.`
+    : (state.offloadMode === "moe_cache"
+        ? `<strong>Zero double-allocation:</strong> Uses <code>--cpu-moe --fit off</code> so <code>--moe-cache-mib</code> never collides with <code>--fit on</code> VRAM packing (auto capped at 4096 MiB for Vulkan/RADV safety; slide higher if on CUDA).`
+        : (state.offloadMode === "fit_auto"
+            ? `<strong>Note on <code>--fit on</code>:</strong> Auto-fit packs VRAM up to <code>--fit-target</code>; keep <code>--moe-cache-mib</code> conservative (≤2048 MiB) on 16GB Vulkan GPUs, or switch to <strong>Static -ot</strong> for smoother desktop responsiveness.`
+            : `Naive <code>-ngl</code> spills non-expert attention/DeltaNet layers to CPU — switch to <strong>Static -ot</strong> or <strong>Dynamic MoE Cache</strong> for 2–3× higher decode speed.`));
 
   // Highlight cloud card if tight/oom/slow
   $("cloudTitle").textContent = (res.status === "oom" || res.estTokS < 12)
