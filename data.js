@@ -44,7 +44,7 @@ export const ENGRAM_OPTIONS = [
 export const HARDWARE_PRESETS = [
   { id: "rtx5060_8g_16g",  name: "RTX 5060 / 4060 Laptop (8GB VRAM + 16GB RAM)", unified: false, vramGB: 8,  ramGB: 16, gpuBW: 384,  ramBW: 68,  nvmeSpeedGBs: 3.5, tag: "Tested" },
   { id: "rtx4070_12g_32g", name: "RTX 3060 / 4070 (12GB VRAM + 32GB RAM)",      unified: false, vramGB: 12, ramGB: 32, gpuBW: 504,  ramBW: 75,  nvmeSpeedGBs: 4.5, tag: "" },
-  { id: "rtx5070ti_16g",   name: "RTX 4080 / 5070 Ti (16GB VRAM + 32GB RAM)",   unified: false, vramGB: 16, ramGB: 32, gpuBW: 896,  ramBW: 80,  nvmeSpeedGBs: 5.0, tag: "" },
+  { id: "rtx5070ti_16g",   name: "RTX 4080 / 5070 Ti / RX 6800 (16GB VRAM + 32GB RAM)", unified: false, vramGB: 16, ramGB: 32, gpuBW: 640,  ramBW: 80,  nvmeSpeedGBs: 5.0, tag: "" },
   { id: "rtx4090_24g_64g", name: "RTX 3090 / 4090 (24GB VRAM + 64GB RAM)",      unified: false, vramGB: 24, ramGB: 64, gpuBW: 1008, ramBW: 85,  nvmeSpeedGBs: 6.0, tag: "" },
   { id: "rtx5090_32g_64g", name: "RTX 5090 (32GB VRAM + 64GB RAM)",             unified: false, vramGB: 32, ramGB: 64, gpuBW: 1792, ramBW: 90,  nvmeSpeedGBs: 7.0, tag: "" },
   { id: "mac_32g",         name: "Apple Silicon Mac (32GB Unified)",            unified: true,  vramGB: 24, ramGB: 32, gpuBW: 400,  ramBW: 400, nvmeSpeedGBs: 5.0, tag: "" },

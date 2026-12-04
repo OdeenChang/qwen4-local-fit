@@ -38,7 +38,10 @@ function getSelectedEngram(quant, engramId) {
 }
 
 export function evaluateConfig(state, quant) {
-  const { unified, vramGB, ramGB, osReserveVal, storageType, ctx, kvType, offloadMode, engramId, engramSsd, vision, mtp } = state;
+  const {
+    unified, vramGB, ramGB, osReserveVal, storageType, ctx, kvType, offloadMode,
+    engramId, engramSsd, vision, mtp, moeCacheMiB = 0, fitTargetMiB = 512
+  } = state;
   const reserves = getReserves(osReserveVal);
   const engram = getSelectedEngram(quant, engramId);
 
@@ -67,6 +70,8 @@ export function evaluateConfig(state, quant) {
   let gpuFullLayers = 0;
   let otFlag = "";
   let nglFlag = 99;
+  let effectiveMoeCacheMiB = 0;
+  let useFitMode = false;
 
   const engramRamHotCache = engramSsd ? 0.35 : 0;
 
@@ -111,7 +116,7 @@ export function evaluateConfig(state, quant) {
       gpuNonExp, gpuRouted, gpuCache, gpuExtra,
       cpuNonExp: 0, cpuRouted: 0, cpuCache: 0, cpuExtra: 0, cpuEngram,
       cacheGB, kvGB, ssmGB, denseEquivKvGB, engram,
-      gpuRoutedLayers, nLayers, nglFlag, otFlag, estTokS,
+      gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB: 0, useFitMode: false, estTokS,
       totalDownloadGB: quant.backboneGB + engram.gb + visionGB + extraMtpGB
     };
   }
@@ -129,6 +134,62 @@ export function evaluateConfig(state, quant) {
     cpuEngram = engramSsd ? engramRamHotCache : engram.gb;
     nglFlag = 0;
     gpuRoutedLayers = 0;
+  } else if (offloadMode === "moe_cache") {
+    // Dynamic MoE GPU Cache (--fit on --fit-target N --moe-cache-mib M)
+    const baseGpu = nonExpTotal + cacheGB + extraGB;
+    const fitMarginGB = fitTargetMiB / 1024;
+    if (usableVram >= baseGpu + quant.routedExpsGB) {
+      // Full model fits 100% in VRAM — no dynamic MoE cache needed
+      gpuNonExp = nonExpTotal;
+      gpuRouted = quant.routedExpsGB;
+      gpuCache = cacheGB;
+      gpuExtra = extraGB;
+      cpuRouted = 0;
+      gpuRoutedLayers = nLayers;
+      gpuFullLayers = nLayers;
+      nglFlag = 99;
+      useFitMode = true;
+      effectiveMoeCacheMiB = 0;
+    } else if (usableVram >= baseGpu) {
+      // All non-experts + KV on GPU; routed experts reside in host RAM; remaining VRAM feeds dynamic --moe-cache-mib!
+      gpuNonExp = nonExpTotal;
+      gpuCache = cacheGB;
+      gpuExtra = extraGB;
+      const freeForCacheGB = Math.max(0, usableVram - baseGpu - Math.max(0, fitMarginGB - 0.25));
+      const autoMiB = Math.min(
+        Math.ceil(quant.routedExpsGB * 1024 / 256) * 256,
+        Math.floor((freeForCacheGB * 1024) / 256) * 256
+      );
+      effectiveMoeCacheMiB = moeCacheMiB > 0 ? moeCacheMiB : Math.max(0, autoMiB);
+      gpuRouted = effectiveMoeCacheMiB / 1024; // Dynamic GPU MoE expert cache footprint
+      cpuRouted = quant.routedExpsGB;         // Full routed experts remain resident in host RAM
+      gpuRoutedLayers = Math.min(nLayers, Math.round((gpuRouted / Math.max(0.01, quant.routedExpsGB)) * nLayers));
+      gpuFullLayers = nLayers;
+      useFitMode = true;
+      nglFlag = 99;
+      otFlag = "";
+    } else {
+      // Fallback: VRAM too small for all non-experts + KV
+      const fixedGpu = quant.embdOutGB + extraGB;
+      gpuCache = Math.min(cacheGB, Math.max(0, usableVram - fixedGpu));
+      cpuCache = Math.max(0, cacheGB - gpuCache);
+      let rem = Math.max(0, usableVram - fixedGpu - gpuCache);
+      let kNonExp = 0, accNE = 0;
+      for (let i = 0; i < nLayers; i++) {
+        const s = quant.layerNonExpGB[i] || (quant.nonExpGB / nLayers);
+        if (accNE + s <= rem) { accNE += s; kNonExp++; } else break;
+      }
+      gpuNonExp = Math.min(usableVram, quant.embdOutGB + accNE);
+      cpuNonExp = Math.max(0, nonExpTotal - gpuNonExp);
+      gpuExtra = Math.min(extraGB, Math.max(0, usableVram - gpuNonExp - gpuCache));
+      cpuExtra = Math.max(0, extraGB - gpuExtra);
+      cpuRouted = quant.routedExpsGB;
+      gpuRoutedLayers = 0;
+      gpuFullLayers = kNonExp;
+      useFitMode = true;
+      effectiveMoeCacheMiB = 0;
+    }
+    cpuEngram = engramSsd ? engramRamHotCache : engram.gb;
   } else if (offloadMode === "moe_ot") {
     const baseGpu = nonExpTotal + cacheGB + extraGB;
     if (usableVram >= baseGpu) {
@@ -231,19 +292,28 @@ export function evaluateConfig(state, quant) {
 
   // Bandwidth-based decode tok/s estimate (calibrated against live RTX 5060 8GB + i7-14650HX + NVMe runs:
   // 13/41 MoE GPU => 43.8 tok/s, 0/41 MoE GPU => 37.2 tok/s, Naive -ngl 10 => 13.0 tok/s)
-  const gpuBW = state.gpuBW || (vramGB >= 32 ? 1500 : vramGB >= 24 ? 950 : vramGB >= 16 ? 700 : vramGB >= 12 ? 450 : 360);
+  const gpuBW = state.gpuBW || (vramGB >= 32 ? 1500 : vramGB >= 24 ? 950 : vramGB >= 16 ? 640 : vramGB >= 12 ? 450 : 360);
   const ramBW = state.ramBW || (ramGB >= 64 ? 80 : 65);
-  const gpuActiveGB = (gpuNonExp * 0.72) + (gpuRouted * (8 / 256) * 1.25) + (gpuCache > 0 ? 0.04 : 0);
+  let effectiveCpuRouted = cpuRouted;
+  let effectiveGpuRouted = gpuRouted;
+  if (offloadMode === "moe_cache" && effectiveMoeCacheMiB > 0 && cpuRouted > 0) {
+    // Dynamic LRU GPU cache captures hot experts across all 40 layers (Zipf locality exponent ~0.68)
+    const cacheFrac = Math.min(1, (effectiveMoeCacheMiB / 1024) / Math.max(0.01, quant.routedExpsGB));
+    const hitRate = Math.min(0.95, Math.pow(cacheFrac, 0.68));
+    effectiveGpuRouted = quant.routedExpsGB * hitRate;
+    effectiveCpuRouted = quant.routedExpsGB * (1 - hitRate);
+  }
+  const gpuActiveGB = (gpuNonExp * 0.72) + (effectiveGpuRouted * (8 / 256) * 1.25) + (gpuCache > 0 ? 0.04 : 0);
   const cpuNonExpRead = cpuNonExp * 0.85;
-  const cpuRoutedRead = cpuRouted * (8 / 256) * 1.55;
+  const cpuRoutedRead = effectiveCpuRouted * (8 / 256) * 1.55;
   const gpuMs = gpuBW > 0 && gpuActiveGB > 0 ? (gpuActiveGB / gpuBW) * 1000 * 1.35 : 0;
   // Non-expert attention/DeltaNet on CPU suffers heavy compute + memory penalty vs GPU;
   // sparse MoE routed experts on CPU with AVX2/REPACK stream efficiently (~45-55 GB/s effective)
   const cpuMs = ((cpuNonExpRead * 2.9 + cpuRoutedRead * 1.45) / ramBW) * 1000 + (cpuCache > 0 ? 4.0 : 0);
-  const pciOverheadMs = (gpuRoutedLayers > 0 && cpuRouted > 0) ? 1.8 : 0;
+  const pciOverheadMs = (effectiveGpuRouted > 0 && effectiveCpuRouted > 0) ? 1.8 : 0;
   const ssdPenaltyMs = engramSsd ? (storageType === "nvme4" ? 1.8 : storageType === "nvme3" ? 4.5 : 18.0) : 0;
   let estTokS = 1000 / Math.max(4, gpuMs + cpuMs + pciOverheadMs + ssdPenaltyMs);
-  if (mtp) estTokS *= 1.4;
+  if (mtp) estTokS *= (state.mtpDraftMax >= 3 && effectiveCpuRouted < 0.1) ? 1.45 : 1.35;
 
   // Verdict
   let status = "ok", label = "FULL GPU FIT", desc = "";
@@ -254,14 +324,18 @@ export function evaluateConfig(state, quant) {
     status = "oom"; label = "OOM / SWAP THRASH";
     desc = ramOverflow > 0.5
       ? `Needs ${ramModelUsed.toFixed(1)} GB RAM (+${reserves.ram.toFixed(1)} GB OS = ${ramTotalUsed.toFixed(1)} GB > ${ramGB} GB). Lower quant or enable Engram SSD lazy-load.`
-      : `Exceeds ${vramGB} GB VRAM budget. Lower context length or switch to MoE-Aware (-ot).`;
+      : `Exceeds ${vramGB} GB VRAM budget. Lower --moe-cache-mib, context length, or switch quant.`;
   } else if (ramTotalUsed > ramGB - 1.2 || (vramGB > 0 && vramTotalUsed > vramGB - 0.35)) {
     status = "tight"; label = "TIGHT FIT (CLOSE APPS)";
-    desc = `Fits ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU and ${ramModelUsed.toFixed(1)} GB in RAM. Close browser tabs to avoid Linux/Windows swap thrashing.`;
+    desc = offloadMode === "moe_cache"
+      ? `Dynamic MoE GPU cache (${effectiveMoeCacheMiB} MiB) + ${ramModelUsed.toFixed(1)} GB in RAM. Close browser tabs or raise --fit-target to avoid swap thrashing.`
+      : `Fits ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU and ${ramModelUsed.toFixed(1)} GB in RAM. Close browser tabs to avoid swap thrashing.`;
   } else if (cpuRouted > 0.05 || cpuNonExp > 0.05) {
     status = "hybrid"; label = vramGB > 0 ? "HYBRID GPU + RAM + SSD" : "CPU + NVMe SSD";
     desc = vramGB > 0
-      ? `All 40 attention/DeltaNet layers + ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU; ${cpuRouted.toFixed(1)} GB routed experts in RAM; ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`
+      ? (offloadMode === "moe_cache"
+          ? `All 40 attention/DeltaNet layers on GPU + ${effectiveMoeCacheMiB} MiB dynamic --moe-cache-mib LRU expert cache; ${cpuRouted.toFixed(1)} GB routed experts in RAM; ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`
+          : `All 40 attention/DeltaNet layers + ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU; ${cpuRouted.toFixed(1)} GB routed experts in RAM; ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`)
       : `CPU-only inference using ${ramModelUsed.toFixed(1)} GB RAM + ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`;
   } else {
     status = "ok"; label = "OPTIMAL FULL GPU";
@@ -276,7 +350,7 @@ export function evaluateConfig(state, quant) {
     gpuNonExp, gpuRouted, gpuCache, gpuExtra,
     cpuNonExp, cpuRouted, cpuCache, cpuExtra, cpuEngram,
     cacheGB, kvGB, ssmGB, denseEquivKvGB, engram,
-    gpuRoutedLayers, nLayers, nglFlag, otFlag, estTokS,
+    gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB, useFitMode, estTokS,
     totalDownloadGB: quant.backboneGB + engram.gb + visionGB + extraMtpGB
   };
 }
@@ -319,16 +393,24 @@ function buildCommands(state, quant, res) {
   }
   if (state.mtp) {
     if (!isUnsloth) lines.push(`  -md ./Qwen4-35B-A3B-GGUF/mtp-Qwen4-35B-A3B-Q4_K_M.gguf \\`);
-    lines.push(`  --spec-type draft-mtp --spec-draft-n-max 3 \\`);
+    lines.push(`  --spec-type draft-mtp --spec-draft-n-max ${state.mtpDraftMax || 2} \\`);
   }
-  lines.push(`  -ngl ${res.nglFlag} -fa on --jinja \\`);
-  if (res.otFlag) {
-    lines.push(`  ${res.otFlag} \\`);
-  }
-  if (state.engramSsd) {
-    lines.push(`  --lazy-mode auto \\`);
+  if (res.useFitMode) {
+    lines.push(`  --fit on --fit-target ${state.fitTargetMiB} -fa on --jinja \\`);
+    if (res.effectiveMoeCacheMiB > 0) {
+      lines.push(`  --moe-cache-mib ${res.effectiveMoeCacheMiB} \\`);
+    }
   } else {
-    lines.push(`  --lazy-mode off -ot per_layer_token_embd=CPU \\`);
+    lines.push(`  -ngl ${res.nglFlag} -fa on --jinja \\`);
+    if (res.otFlag) {
+      lines.push(`  ${res.otFlag} \\`);
+    }
+  }
+  const loadFlag = state.loadModeNone ? `--load-mode none ` : ``;
+  if (state.engramSsd) {
+    lines.push(`  ${loadFlag}--lazy-mode auto \\`);
+  } else {
+    lines.push(`  ${loadFlag}--lazy-mode off -ot per_layer_token_embd=CPU \\`);
   }
   lines.push(`  -c ${state.ctx} -ctk ${state.kvType} -ctv ${state.kvType} \\`);
   if (state.reasoningMode === "thinking") {
@@ -384,11 +466,15 @@ const state = {
   engramId: "bundled",
   ctx: 32768,
   kvType: "q8_0",
-  offloadMode: "moe_ot",
+  offloadMode: "moe_cache",
+  moeCacheMiB: 0,
+  fitTargetMiB: 512,
+  loadModeNone: true,
   reasoningMode: "thinking",
   engramSsd: true,
   vision: false,
-  mtp: false
+  mtp: false,
+  mtpDraftMax: 2
 };
 
 function initUI() {
@@ -463,11 +549,15 @@ function initUI() {
   $("engramSelect").addEventListener("change", (e) => { state.engramId = e.target.value; update(); });
   $("ctxSelect").addEventListener("change", (e) => { state.ctx = +e.target.value; update(); });
   $("kvType").addEventListener("change", (e) => { state.kvType = e.target.value; update(); });
-  $("offloadMode").addEventListener("change", (e) => { state.offloadMode = e.target.value; update(); });
+  $("offloadMode").addEventListener("change", (e) => { state.offloadMode = e.target.value; syncControlsFromState(); update(); });
+  $("moeCacheRange").addEventListener("input", (e) => { state.moeCacheMiB = +e.target.value; syncControlsFromState(); update(); });
+  $("fitTargetSelect").addEventListener("change", (e) => { state.fitTargetMiB = +e.target.value; update(); });
+  $("loadModeNoneCheck").addEventListener("change", (e) => { state.loadModeNone = e.target.checked; update(); });
   $("reasoningMode").addEventListener("change", (e) => { state.reasoningMode = e.target.value; update(); });
   $("engramSsdCheck").addEventListener("change", (e) => { state.engramSsd = e.target.checked; update(); });
   $("visionCheck").addEventListener("change", (e) => { state.vision = e.target.checked; update(); });
-  $("mtpCheck").addEventListener("change", (e) => { state.mtp = e.target.checked; update(); });
+  $("mtpCheck").addEventListener("change", (e) => { state.mtp = e.target.checked; syncControlsFromState(); update(); });
+  $("mtpDraftSelect").addEventListener("change", (e) => { state.mtpDraftMax = +e.target.value; update(); });
   $("autoBestBtn").addEventListener("click", autoPickBestQuant);
 
   // Copy buttons
@@ -496,6 +586,12 @@ function syncControlsFromState() {
   $("archModeBadge").textContent = state.unified ? "Unified Pool" : "Discrete 3-Tier";
   $("quantSelect").value = state.quantId;
   $("engramSelect").value = state.engramId;
+  $("offloadMode").value = state.offloadMode;
+  $("moeCacheRange").value = state.moeCacheMiB;
+  $("moeCacheControls").style.display = (!state.unified && state.offloadMode === "moe_cache") ? "grid" : "none";
+  $("loadModeNoneCheck").checked = state.loadModeNone;
+  $("mtpDepthField").style.display = state.mtp ? "block" : "none";
+  $("mtpDraftSelect").value = String(state.mtpDraftMax);
 
   document.querySelectorAll(".preset-chip").forEach((el) => {
     el.classList.toggle("active", el.dataset.id === state.presetId);
@@ -554,7 +650,14 @@ function update() {
 
   $("quantBbBadge").textContent = `${quant.backboneGB.toFixed(2)} GB`;
   $("engramBadge").textContent = `${res.engram.gb.toFixed(2)} GB (${res.engram.type})`;
-  $("strategyBadge").textContent = state.unified ? "Unified Memory" : (state.offloadMode === "moe_ot" ? "MoE-Aware -ot" : "Naive -ngl");
+  $("moeCacheVal").textContent = state.moeCacheMiB === 0
+    ? (res.effectiveMoeCacheMiB > 0 ? `Auto (${res.effectiveMoeCacheMiB} MiB)` : "Auto (0 / Full GPU)")
+    : `${state.moeCacheMiB} MiB`;
+  $("strategyBadge").textContent = state.unified
+    ? "Unified Memory"
+    : (state.offloadMode === "moe_cache"
+        ? (res.effectiveMoeCacheMiB > 0 ? `Dynamic --moe-cache-mib ${res.effectiveMoeCacheMiB}` : "--fit on (Full GPU)")
+        : (state.offloadMode === "moe_ot" ? "Static MoE -ot" : "Naive -ngl"));
 
   // Verdict Banner
   const vb = $("verdictBanner");
@@ -570,7 +673,11 @@ function update() {
     $("kpiRamSub").textContent = state.engramSsd ? "Engram lazy on NVMe" : "Engram pinned in RAM";
   } else {
     $("kpiVram").textContent = state.vramGB > 0 ? `${res.vramUsed.toFixed(1)} / ${state.vramGB} GB` : "CPU Only";
-    $("kpiVramSub").textContent = state.vramGB > 0 ? `${res.gpuRoutedLayers}/${res.nLayers} routed MoE layers on GPU` : "0 GPU layers";
+    $("kpiVramSub").textContent = state.vramGB > 0
+      ? (state.offloadMode === "moe_cache" && res.effectiveMoeCacheMiB > 0
+          ? `${res.effectiveMoeCacheMiB} MiB dynamic MoE GPU cache`
+          : `${res.gpuRoutedLayers}/${res.nLayers} routed MoE layers on GPU`)
+      : "0 GPU layers";
     $("kpiRam").textContent = `${res.ramUsed.toFixed(1)} / ${state.ramGB} GB`;
     $("kpiRamSub").textContent = `${res.ramModelUsed.toFixed(1)} GB model + ${res.ramOs.toFixed(1)} GB OS`;
   }
@@ -592,7 +699,7 @@ function update() {
       : "No discrete GPU selected";
     renderBar($("tierVramBar"), [
       { label: "Non-Expert Backbone", short: "Attn", gb: res.gpuNonExp, cls: "seg-nonexp" },
-      { label: "Routed MoE Experts", short: "MoE", gb: res.gpuRouted, cls: "seg-routed" },
+      { label: state.offloadMode === "moe_cache" && res.effectiveMoeCacheMiB > 0 ? "Dynamic MoE GPU Cache" : "Routed MoE Experts", short: state.offloadMode === "moe_cache" && res.effectiveMoeCacheMiB > 0 ? "MoE$" : "MoE", gb: res.gpuRouted, cls: "seg-routed" },
       { label: "Hybrid KV + DeltaNet SSM", short: "KV", gb: res.gpuCache, cls: "seg-kv" },
       { label: "Compute / Vision / MTP", short: "Buf", gb: res.gpuExtra, cls: "seg-extra" },
       { label: "OS / Display Reserve", short: "OS", gb: res.vramOs, cls: "seg-os" },
@@ -611,7 +718,7 @@ function update() {
     $("tierRamText").textContent = `${res.vramUsed.toFixed(2)} GB model / ~${res.vramTotal.toFixed(1)} GB wired ceiling (${state.ramGB} GB total)`;
     renderBar($("tierRamBar"), [
       { label: "Non-Expert Backbone", short: "Attn", gb: res.gpuNonExp, cls: "seg-nonexp" },
-      { label: "Routed MoE Experts", short: "MoE", gb: res.gpuRouted, cls: "seg-routed" },
+      { label: state.offloadMode === "moe_cache" && res.effectiveMoeCacheMiB > 0 ? "Dynamic MoE GPU Cache" : "Routed MoE Experts", short: state.offloadMode === "moe_cache" && res.effectiveMoeCacheMiB > 0 ? "MoE$" : "MoE", gb: res.gpuRouted, cls: "seg-routed" },
       { label: "Hybrid KV + DeltaNet SSM", short: "KV", gb: res.gpuCache, cls: "seg-kv" },
       { label: "Compute / Vision / MTP", short: "Buf", gb: res.gpuExtra, cls: "seg-extra" },
       { label: "Engram RAM", short: "Eng", gb: res.cpuEngram, cls: "seg-engram" },

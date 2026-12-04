@@ -16,14 +16,14 @@
       <div>
         <div class="hero-badge-row">
           <span class="pill accent">Qwen4-35B-A3B · Apache-2.0</span>
-          <span class="pill green">Parsed from 21 Official GGUF Headers</span>
-          <span class="pill purple">30 DeltaNet + 10 QSA + 20.5B Engram</span>
+          <span class="pill green">v2 · Now with --moe-cache-mib &amp; --fit on</span>
+          <span class="pill purple">Parsed from 21 Official GGUF Headers</span>
         </div>
         <h1>Qwen4-35B-A3B Local Fit &amp; Offload Calculator</h1>
         <p class="subtitle">
           Generic VRAM calculators get Qwen4 completely wrong because they ignore <strong>3:1 Hybrid Attention KV</strong> (4× smaller than dense GQA),
-          <strong>82–88% MoE Routed Expert splitting (<code>-ot</code>)</strong>, and <strong>NVMe SSD Engram lazy-loading (<code>--lazy-mode auto</code>)</strong>.
-          Enter your GPU, RAM, and NVMe specs to get exact 3-tier math and a copy-paste <code>llama.cpp</code> command.
+          <strong>Dynamic MoE GPU Caching (<code>--moe-cache-mib</code> + <code>--fit on</code>)</strong> &amp; <strong>Static Expert Splitting (<code>-ot</code>)</strong>, and <strong>NVMe SSD Engram lazy-loading (<code>--lazy-mode auto</code>)</strong>.
+          Enter your GPU, RAM, and NVMe specs to get exact 3-tier math and a copy-paste <code>llama-server</code> command.
         </p>
       </div>
       <div class="hero-links">
@@ -146,7 +146,8 @@
                 <label for="offloadMode">Offload Strategy</label>
               </div>
               <select id="offloadMode">
-                <option value="moe_ot" selected>MoE-Aware (-ot) ★ Best</option>
+                <option value="moe_cache" selected>Dynamic MoE Cache (--moe-cache-mib) ★ New</option>
+                <option value="moe_ot">Static MoE Layer Split (-ot)</option>
                 <option value="naive_ngl">Naive Layer Split (-ngl)</option>
               </select>
             </div>
@@ -160,6 +161,34 @@
               </select>
             </div>
           </div>
+
+          <div id="moeCacheControls" class="row-2">
+            <div class="field">
+              <div class="field-header">
+                <label for="moeCacheRange"><code>--moe-cache-mib</code></label>
+                <span class="field-val" id="moeCacheVal">Auto</span>
+              </div>
+              <input type="range" id="moeCacheRange" min="0" max="16384" step="256" value="0" />
+            </div>
+            <div class="field">
+              <div class="field-header">
+                <label for="fitTargetSelect"><code>--fit-target</code> Margin</label>
+              </div>
+              <select id="fitTargetSelect">
+                <option value="256">256 MiB (Aggressive)</option>
+                <option value="512" selected>512 MiB (Balanced)</option>
+                <option value="1024">1024 MiB (Conservative)</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>
+              <strong>Direct Load Mode (<code>--load-mode none</code>)</strong>
+              <span class="toggle-sub">Avoid OS mmap page-cache bloat with large MoE + NVMe setups</span>
+            </span>
+            <input type="checkbox" id="loadModeNoneCheck" checked />
+          </label>
 
           <label class="toggle-row">
             <span>
@@ -184,6 +213,16 @@
             </span>
             <input type="checkbox" id="mtpCheck" />
           </label>
+
+          <div class="field" id="mtpDepthField" style="display:none; margin-top:-2px;">
+            <div class="field-header">
+              <label for="mtpDraftSelect">MTP Draft Tokens (<code>--spec-draft-n-max</code>)</label>
+            </div>
+            <select id="mtpDraftSelect">
+              <option value="2" selected>2 tokens (Best for CPU/GPU hybrid offload)</option>
+              <option value="3">3 tokens (Best for full-GPU / unified memory)</option>
+            </select>
+          </div>
         </div>
       </aside>
 
