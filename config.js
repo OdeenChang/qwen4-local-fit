@@ -40,12 +40,12 @@ export const SITE_CONFIG = {
     }
   },
 
-  // Digital product / CLI Auto-Tuner Kit (GitHub raw download or Ko-fi / Gumroad PWYW $0+)
+  // Digital product / CLI Auto-Tuner Kit (Ko-fi Pay-What-You-Want $0+)
   toolkitCta: {
     enabled: true,
     title: "⚡ Qwen4-35B-A3B CLI Auto-Tuner Script (Free / Pay-What-You-Want)",
     subtitle: "Zero-dependency Python 3 script that auto-detects your NVIDIA/AMD/Apple GPU, usable RAM & threads, and prints all 3 tuned llama-server commands (-ot, --cpu-moe --moe-cache-mib, and --fit on).",
-    buttonText: "Download Auto-Tuner Kit",
-    url: "https://github.com/OdeenChang/qwen4-local-fit/blob/main/tools/qwen4_auto_tuner.py" // Replace with Ko-fi / Gumroad PWYW link once live
+    buttonText: "Get Auto-Tuner Kit on Ko-fi ($0+)",
+    url: "https://ko-fi.com/s/2b17a6f6aa"
   }
 };
