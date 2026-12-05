@@ -79,6 +79,7 @@
                 <option value="0.6">0.6 GB VRAM / 3 GB RAM (Headless)</option>
                 <option value="1.2" selected>1.2 GB VRAM / 4.5 GB RAM (Desktop)</option>
                 <option value="2.0">2.0 GB VRAM / 6 GB RAM (Heavy Apps)</option>
+                <option value="custom">Custom…</option>
               </select>
             </div>
             <div class="field">
@@ -90,6 +91,22 @@
                 <option value="nvme3">PCIe Gen3 NVMe (~2–3 GB/s)</option>
                 <option value="sata">SATA SSD / HDD (Slow!)</option>
               </select>
+            </div>
+          </div>
+          <div id="customReserveFields" hidden>
+            <div class="row-2">
+              <div class="field" id="customVramReserveField">
+                <div class="field-header">
+                  <label for="customVramReserve">VRAM reserve (GB)</label>
+                </div>
+                <input type="number" id="customVramReserve" min="0" step="any" value="1.2" />
+              </div>
+              <div class="field">
+                <div class="field-header">
+                  <label for="customRamReserve" id="customRamReserveLabel">RAM reserve (GB)</label>
+                </div>
+                <input type="number" id="customRamReserve" min="0" step="any" value="4.5" />
+              </div>
             </div>
           </div>
         </div>
