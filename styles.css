@@ -462,3 +462,53 @@ footer {
   font-size: 12.5px;
   color: var(--text-muted);
 }
+
+/* Sticky result CTA */
+.sticky-cta {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px max(16px, env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom));
+  background: rgba(11, 14, 20, 0.94);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+}
+.sticky-cta[hidden] { display: none; }
+.sticky-cta-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.sticky-cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+body.has-sticky-cta { padding-bottom: 88px; }
+
+.cmd.copied {
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green);
+}
+
+@media (max-width: 720px) {
+  .sticky-cta {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sticky-cta-copy { display: none; }
+  .sticky-cta-actions { justify-content: center; }
+  .sticky-cta .btn { flex: 1; text-align: center; }
+  body.has-sticky-cta { padding-bottom: 124px; }
+}

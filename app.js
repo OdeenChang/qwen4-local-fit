@@ -632,6 +632,46 @@ function initUI() {
     $("proPackBtn").addEventListener("click", () => trackEvent("pro-click", "Pro Pack click"));
   }
 
+  // Sticky result CTA: keeps the three money actions visible after the result
+  const sticky = $("stickyCta");
+  if (sticky) {
+    const stickyCopy = $("stickyCopyBtn");
+    stickyCopy.addEventListener("click", async () => {
+      const text = $("cmdServe").textContent;
+      try { await navigator.clipboard.writeText(text); } catch (_) { return; }
+      trackEvent("sticky-copy", "Sticky: copy launch command");
+      const orig = stickyCopy.textContent;
+      stickyCopy.textContent = "Copied!";
+      setTimeout(() => (stickyCopy.textContent = orig), 1400);
+    });
+    if (SITE_CONFIG.toolkitCta && SITE_CONFIG.toolkitCta.url) {
+      $("stickyKitBtn").href = SITE_CONFIG.toolkitCta.url;
+      $("stickyKitBtn").addEventListener("click", () => trackEvent("sticky-kit-click", "Sticky: free kit"));
+    }
+    if (SITE_CONFIG.proPackCta && SITE_CONFIG.proPackCta.enabled && SITE_CONFIG.proPackCta.url) {
+      $("stickyProBtn").href = SITE_CONFIG.proPackCta.url;
+      $("stickyProBtn").addEventListener("click", () => trackEvent("sticky-pro-click", "Sticky: Pro Pack"));
+    } else {
+      $("stickyProBtn").style.display = "none";
+    }
+    sticky.hidden = false;
+    document.body.classList.add("has-sticky-cta");
+  }
+
+  // Click the command block itself to copy; manual selection is common.
+  for (const id of ["cmdDownload", "cmdServe"]) {
+    const pre = $(id);
+    if (!pre) continue;
+    pre.style.cursor = "pointer";
+    pre.title = "Click to copy";
+    pre.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(pre.textContent); } catch (_) { return; }
+      trackEvent("copy-pre-" + id, "Click-to-copy: " + id);
+      pre.classList.add("copied");
+      setTimeout(() => pre.classList.remove("copied"), 900);
+    });
+  }
+
   // Optional zero-cookie GoatCounter analytics
   if (SITE_CONFIG.analytics && SITE_CONFIG.analytics.goatcounterCode) {
     const sc = document.createElement("script");
