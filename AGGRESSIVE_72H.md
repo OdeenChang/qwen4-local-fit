@@ -58,7 +58,7 @@
 - [x] 本地实现 Custom VRAM / RAM Reserve，支持 Issue #1 的 `3 GB VRAM` 场景。
 - [x] 增加 5 个回归测试与浏览器初始渲染 smoke test。
 - [x] 把页脚“zero tracking”改为如实披露 GoatCounter。
-- [ ] 发布后在 Issue #1 留实现说明；以后**先上线验证，再关闭 Issue**。
+- [x] 发布后在 Issue #1 留实现说明（2026-12-05 已回复，功能已在线）；以后**先上线验证，再关闭 Issue**。
 - [x] 给 `Copy command / Kit click / Cloud click` 分别建 GoatCounter 事件（`copy-cmdServe`、`kit-click`、`cloud-runpod` 等；Service click 等服务入口上线后再加）。
 - [x] RunPod / OpenRouter 未拿到返佣链接前，明确标为普通链接（`affiliate: false`，不再带 `rel="sponsored"`）；Vast.ai 保持返佣标记。
 

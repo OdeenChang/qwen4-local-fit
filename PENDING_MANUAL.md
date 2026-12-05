@@ -27,13 +27,13 @@
 
 Ko-fi 的 PWYW 如果支持 suggested price，填 `$5`；最低仍是 `$0`。不要因为有人选 $0 就取消免费档——免费档是流量入口，Pro 才是收入。
 
-## 2. GitHub Issue #1 回复（被权限拦下）
+## 2. GitHub Issue #1 回复
 
-功能已经在线上，回复文案在 `AGGRESSIVE_COPY.md` 第 1 节。你可以在 Issue 页直接粘贴，或让我在你明确说“发”之后再试一次。
+已完成：2026-12-05 已在 Issue #1 回复实现说明。
 
-## 3. 站点改动尚未部署
+## 3. 站点改动已部署
 
-本地已改：GoatCounter 事件、RunPod/OpenRouter 非返佣标记、隐藏的 Pro 卡片。测试 8/8 通过，headless Chrome 0 报错。尚未 commit / push / 部署 GitHub Pages。要上线说一声。
+已提交 `70322d8` 并推送 `main`，GitHub Pages 构建完成。线上已包含 GoatCounter 事件、RunPod/OpenRouter 非返佣 disclosure、隐藏的 Pro 卡片。测试 8/8 通过，headless Chrome 0 报错。
 
 ## 4. 不要把免费下载当收入
 
