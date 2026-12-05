@@ -81,7 +81,7 @@
 | cpu_moe `-ncmoe` | 224.00 | 28.45 | 4,387 | 11,423 |
 | fit `-fitt 640` | **734.54** | 36.35 | 7,123 | 12,021 |
 
-并新增 GPU backend 校验：CUDA 构建缺少 `libcudart` 会静默退到 CPU，现在会自动加载同级 `cudart-*` 目录并在仅加载 CPU backend 时把结果标为 failed，避免把 CPU 数字当 GPU 实测发布。新增 `serve` 子命令（`--mode fit --fit-target 256` 即 aggressive 启动配置）与精确逐层切分（`layer_routed.json` + `--safety-margin 0.75`），避免生成实测会 OOM 的 14/41 @128K 配置。可售包：`/home/odeen/桌面/Qwen4_Benchmark_Pro_Pack_v1.1.0.zip`（尚未上架）。
+并新增 GPU backend 校验：CUDA 构建缺少 `libcudart` 会静默退到 CPU，现在会自动加载同级 `cudart-*` 目录并在仅加载 CPU backend 时把结果标为 failed，避免把 CPU 数字当 GPU 实测发布。新增 `serve` 子命令（`--mode fit --fit-target 256` 即 aggressive 启动配置）与精确逐层切分（`layer_routed.json` + `--safety-margin 0.75`），避免生成实测会 OOM 的 14/41 @128K 配置。可售包：`/home/odeen/桌面/Qwen4_Benchmark_Pro_Pack_v1.1.0.zip`；已于 2026-12-05 上架 Ko-fi，$19（PWYW 关闭）：https://ko-fi.com/s/ba9ca16126 。
 
 ### P0C：服务入口直接挂在高意图时刻
 

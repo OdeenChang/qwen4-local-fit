@@ -45,11 +45,11 @@ export const SITE_CONFIG = {
   // Paid Benchmark Pro Pack (publish the Ko-fi product first, then enable).
   // Keep this disabled until the product URL is live — no dead CTA.
   proPackCta: {
-    enabled: false,
+    enabled: true,
     title: "Qwen4 Local Benchmark Pro Pack — $19 launch",
     subtitle: "Filled-context prefill/decode comparisons, peak VRAM/RSS telemetry, CSV + HTML reports, curated presets, and a one-command aggressive launcher. The free Auto-Tuner stays free.",
     buttonText: "Get the Pro Pack — $19",
-    url: "" // Paste the Ko-fi product URL here, then set enabled: true
+    url: "https://ko-fi.com/s/ba9ca16126"
   },
 
   // Digital product / CLI Auto-Tuner Kit (Ko-fi Pay-What-You-Want $0+)

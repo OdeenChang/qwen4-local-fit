@@ -1,39 +1,26 @@
 # 需要你本人点一下的事（2026-12-05）
 
-## 1. Ko-fi：为什么全是 free
+## 1. Ko-fi：已完成上架
 
-`ko-fi.com/s/2b17a6f6aa` 本身是 **Pay-What-You-Want，最低 $0**。买家选 $0 不是 bug，是商品设置允许的。免费引流没错，缺的是**付费档**。
+免费档和 Pro 档都已上线：
 
-两件事，10 分钟：
+- 免费 Kit v2.2（$0+ / PWYW）：`https://ko-fi.com/s/2b17a6f6aa`
+- Pro Pack $19（PWYW 已关）：`https://ko-fi.com/s/ba9ca16126`
+- 网站 Pro 卡片已接上商品链接，`config.js` → `proPackCta.url`。
 
-### A. 替换免费 Kit 文件（保持 $0+）
+接下来的定价实验（不急着做）：
 
-- 新文件：`/home/odeen/桌面/Qwen4_AutoTuner_Kit_v2.2.zip`
-- Ko-fi → Shop → 编辑现有商品 → 替换数字文件
-- 标题建议：`Qwen4 Local Auto-Tuner Kit v2.2 (Free / PWYW)`
-- 说明里保留 “Free kit stays free”，并加一句 Pro Pack 的入口
-
-### B. 新建 Pro Pack（$19 首发）
-
-- 文件：`/home/odeen/桌面/Qwen4_Benchmark_Pro_Pack_v1.1.0.zip`
-- 类型：Digital download
-- 价格：`$19` 首发，72 小时后改 `$29`
-- **不要**开 Pay-What-You-Want
-- 标题/描述直接用 `AGGRESSIVE_COPY.md` 第 3 节
-- 上架后把商品 URL 发给我，网站上的 Pro 卡片只差一行：
-  `config.js` → `proPackCta.url` 填 URL，`enabled: true`
-
-### C. 可选：给免费商品加“建议价”
-
-Ko-fi 的 PWYW 如果支持 suggested price，填 `$5`；最低仍是 `$0`。不要因为有人选 $0 就取消免费档——免费档是流量入口，Pro 才是收入。
+- 72 小时后把 Pro 从 $19 改 $29；
+- 如果 100 次免费下载后 Pro 点击仍为 0，再考虑给免费档加 $3 最低价，不要先砍免费入口；
+- 免费 `sold` 数字包含 $0 领取，收入只看 Ko-fi Payments / PayPal 实收。
 
 ## 2. GitHub Issue #1 回复
 
 已完成：2026-12-05 已在 Issue #1 回复实现说明。
 
-## 3. 站点改动已部署
+## 3. 站点
 
-已提交 `70322d8` 并推送 `main`，GitHub Pages 构建完成。线上已包含 GoatCounter 事件、RunPod/OpenRouter 非返佣 disclosure、隐藏的 Pro 卡片。测试 8/8 通过，headless Chrome 0 报错。
+已提交并推送 `main`，GitHub Pages 已部署。线上包含 GoatCounter 事件、RunPod/OpenRouter 非返佣 disclosure、Pro Pack 卡片。测试 8/8 通过。
 
 ## 4. 不要把免费下载当收入
 

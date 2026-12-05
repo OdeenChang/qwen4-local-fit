@@ -76,6 +76,14 @@ node --experimental-default-type=module --test tests/calculator.test.mjs
 
 The regression suite covers built-in and custom VRAM/RAM reserves, including the requested 3 GB VRAM scenario and finite accounting across all 21 quants.
 
+## Benchmark Pro Pack
+
+The [Qwen4 Local Benchmark Pro Pack ($19 launch)](https://ko-fi.com/s/ba9ca16126) adds
+filled-context prefill/decode comparisons, peak VRAM/RSS telemetry, CSV + HTML
+reports, curated presets, GPU-backend validation, and the aggressive
+`--fit-target 256` launcher. The web calculator and the free Auto-Tuner Kit
+remain free.
+
 ## Aggressive Launch Playbook
 
 - [72-hour product, pricing, distribution, and KPI sprint](./AGGRESSIVE_72H.md)
