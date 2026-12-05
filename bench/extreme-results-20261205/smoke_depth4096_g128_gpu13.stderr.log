@@ -1,0 +1,5 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 7705 MiB):
+  Device 0: NVIDIA GeForce RTX 5060 Laptop GPU, compute capability 12.0, VMM: yes, VRAM: 7705 MiB
+load_backend: loaded CUDA backend from /home/odeen/01-projects/qwen4-local-fit/bench/llama-bin/llama-b12973/libggml-cuda.so
+load_backend: loaded RPC backend from /home/odeen/01-projects/qwen4-local-fit/bench/llama-bin/llama-b12973/libggml-rpc.so
+load_backend: loaded CPU backend from /home/odeen/01-projects/qwen4-local-fit/bench/llama-bin/llama-b12973/libggml-cpu-alderlake.so

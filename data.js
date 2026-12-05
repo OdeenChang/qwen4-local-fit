@@ -2165,44 +2165,44 @@ export const REAL_BENCHMARKS = {
   },
   "rows": [
     {
-      "config": "MoE-Aware (All Attn/DeltaNet GPU, Routed Exps CPU, Engram NVMe)",
-      "quantOffload": "UD-IQ2_XXS \u00b7 -ngl 99 -ot exps=CPU",
-      "ctx": "32K",
-      "peakVram": "3.73 GB",
-      "peakRam": "11.74 GB",
-      "prefillTokS": "169.8",
-      "decodeTokS": "37.23",
-      "notes": "Delta VRAM +2.84 GB \u00b7 Disk read 492 MB"
+      "config": "MoE-Aware Hybrid \u00b7 Filled 32K Decode",
+      "quantOffload": "UD-IQ2_XXS \u00b7 13/41 MoE GPU \u00b7 Q8_0 KV",
+      "ctx": "32,768",
+      "peakVram": "6.12 GiB",
+      "peakRam": "9.49 GiB",
+      "prefillTokS": "\u2014",
+      "decodeTokS": "36.47",
+      "notes": "-d 32640 + 128 gen \u00b7 12 threads \u00b7 1 run, no warmup"
     },
     {
-      "config": "MoE-Aware Hybrid (13/41 Routed Expert Layers on GPU + Engram NVMe)",
-      "quantOffload": "UD-IQ2_XXS \u00b7 13/41 MoE GPU (-ot)",
-      "ctx": "32K",
-      "peakVram": "6.38 GB",
-      "peakRam": "11.49 GB",
-      "prefillTokS": "228.0",
-      "decodeTokS": "43.84",
-      "notes": "Delta VRAM +5.49 GB \u00b7 Disk read 11 MB"
+      "config": "MoE-Aware Hybrid \u00b7 Filled 64K Decode",
+      "quantOffload": "UD-IQ2_XXS \u00b7 13/41 MoE GPU \u00b7 Q8_0 KV",
+      "ctx": "65,536",
+      "peakVram": "6.55 GiB",
+      "peakRam": "8.57 GiB",
+      "prefillTokS": "\u2014",
+      "decodeTokS": "26.17",
+      "notes": "-d 65408 + 128 gen \u00b7 12 threads \u00b7 1 run, no warmup"
     },
     {
-      "config": "MoE-Aware 128K Context (Hybrid KV Proof on 8GB GPU)",
-      "quantOffload": "UD-IQ2_XXS \u00b7 128K ctx \u00b7 Q8_0 KV",
-      "ctx": "128K",
-      "peakVram": "5.07 GB",
-      "peakRam": "11.76 GB",
-      "prefillTokS": "160.3",
-      "decodeTokS": "36.02",
-      "notes": "Delta VRAM +4.15 GB \u00b7 Disk read 142 MB"
+      "config": "All Routed Experts CPU \u00b7 Filled 128K Decode",
+      "quantOffload": "UD-IQ2_XXS \u00b7 -ngl 99 -ot exps=CPU \u00b7 Q8_0 KV",
+      "ctx": "131,072",
+      "peakVram": "4.85 GiB",
+      "peakRam": "11.42 GiB",
+      "prefillTokS": "\u2014",
+      "decodeTokS": "19.35",
+      "notes": "-d 130944 + 128 gen \u00b7 12 threads \u00b7 1 run, no warmup"
     },
     {
-      "config": "Naive Layer Split (-ngl 10, No -ot MoE Override)",
-      "quantOffload": "UD-IQ2_XXS \u00b7 Naive -ngl 10",
-      "ctx": "32K",
-      "peakVram": "4.39 GB",
-      "peakRam": "12.28 GB",
-      "prefillTokS": "131.9",
-      "decodeTokS": "13.01",
-      "notes": "Delta VRAM +3.49 GB \u00b7 Disk read 333 MB"
+      "config": "Optimized MoE-Aware Hybrid \u00b7 Filled 128K",
+      "quantOffload": "UD-IQ2_XXS \u00b7 13/41 MoE GPU \u00b7 Q8_0 KV \u00b7 16 threads",
+      "ctx": "131,072",
+      "peakVram": "7.43 GiB",
+      "peakRam": "11.46 GiB",
+      "prefillTokS": "851.64",
+      "decodeTokS": "22.13",
+      "notes": "3 runs + warmup \u00b7 Decode: -d 130944 + 128 gen \u00b7 Prefill: -p 130944"
     }
   ]
 };

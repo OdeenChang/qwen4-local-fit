@@ -26,10 +26,12 @@ Generic VRAM calculators get Qwen4-35B-A3B completely wrong because they ignore 
 - Supports `--ple` Engram table mix-and-match (`IQ4_NL` / `Q5_1` / `Q8_0` / `BF16`), vision `mmproj`, MTP speculative decoding, and Unified Memory (Apple Silicon)
 
 **Real Low-Spec Test (`RTX 5060 8GB Laptop + 14 GiB Usable RAM + PCIe Gen4 NVMe`, `llama.cpp b12973 CUDA 12.8`, `UD-IQ2_XXS` + `Engram IQ4_NL`)**:
-- **Naive `-ngl 10` (no `-ot`)**, 32K Q8_0 KV: `4.39 GB` peak VRAM → **`13.01 tok/s`** decode (`131.9 tok/s` prefill)
-- **MoE-Aware `-ngl 99 -ot "\.ffn_.*_exps\.=CPU"`**, 32K Q8_0 KV: **`3.73 GB` peak VRAM** (`+2.84 GB` delta!) → **`37.23 tok/s`** decode (**2.86× faster AND 0.66 GB less VRAM!**)
-- **MoE-Aware Hybrid (`13/41` routed MoE layers on GPU)**, 32K Q8_0 KV: `6.38 GB` peak VRAM → **`43.84 tok/s`** decode (`228.0 tok/s` prefill, **3.37× faster than naive `-ngl`!**)
-- **MoE-Aware 128K Context (`Q8_0 KV`)**: **`5.07 GB` peak VRAM** (`+4.15 GB` delta) → **`36.02 tok/s`** decode! (Adding +96K context only cost `+1.31 GiB` VRAM, matching our `config.json` hybrid formula within 2%!)
+- **Filled 32K, 13/41 routed expert layers on GPU, Q8_0 KV**: `6.12 GiB` peak VRAM → **`36.47 tok/s`** decode (single cold run).
+- **Filled 64K, same placement**: `6.55 GiB` peak VRAM → **`26.17 tok/s`** decode (single cold run).
+- **Filled 128K, all routed experts on CPU**: `4.85 GiB` peak VRAM → **`19.35 tok/s`** decode (single cold run).
+- **Optimized filled 128K, 13/41 routed expert layers on GPU + 16 threads**: `7.43 GiB` peak VRAM → **`22.13 tok/s`** decode and **`851.64 tok/s`** prefill (3 runs + warmup).
+
+Decode is measured only after filling the stated context (`llama-bench -d` + 128 generated tokens); prefill is measured separately. These replace earlier short-request allocation probes, which were not filled-context benchmarks.
 
 Would love feedback on any edge cases (especially Apple Silicon unified wired limits or multi-GPU `--tensor-split`)!
 
@@ -43,7 +45,7 @@ Would love feedback on any edge cases (especially Apple Silicon unified wired li
 **Comment**:
 Built a zero-dependency client-side planner for running Alibaba's newly released Qwen4-35B-A3B locally on constrained consumer hardware. Instead of rough `params × bits` heuristics, it uses exact tensor footprints parsed from all 21 official Unsloth and ggml-org GGUF headers, models the 3:1 Gated DeltaNet + Qwen Sparse Attention KV cache explicitly, accounts for NVMe-offloaded Engram n-gram tables (`--lazy-mode auto`), and generates exact `llama.cpp` `-ot` routed-expert offload regexes.
 
-Verified on an 8GB RTX 5060 Laptop + 14 GiB usable RAM + NVMe SSD (`UD-IQ2_XXS` + `Engram IQ4_NL`, `llama.cpp b12973 CUDA 12.8`): **43.84 tok/s** at 32K context (3.37× faster than naive `-ngl 10` at 13.01 tok/s) and **36.02 tok/s at 128K context in just 5.07 GB peak VRAM**.
+Verified on an 8GB RTX 5060 Laptop + 14 GiB usable RAM + NVMe SSD (`UD-IQ2_XXS` + `Engram IQ4_NL`, `llama.cpp b12973 CUDA 12.8`). After actually filling the context, decode measured **36.47 tok/s at 32K**, **26.17 tok/s at 64K**, and **22.13 tok/s at 128K** with the optimized 13-layer expert split. The 128K result used 16 threads and 3 warmed runs; the 32K/64K figures are single cold runs. Earlier short-request allocation probes are not presented as filled-context performance.
 
 Live tool: https://odeenchang.github.io/qwen4-local-fit/
 Source (Apache-2.0): https://github.com/OdeenChang/qwen4-local-fit

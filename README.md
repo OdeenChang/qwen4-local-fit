@@ -46,12 +46,16 @@ All tensor counts and byte footprints in [`data.js`](./data.js) were parsed dire
 - **NVMe SSD**: SAMSUNG MZVL81T0HELB-00BTW (PM9C1a PCIe Gen4 NVMe) (Measured: Seq R `1.85 GB/s`, Seq W `1.17 GB/s`, Rand 256KB R `0.83 GB/s`, Rand 4KB `62.0 µs`)
 - **Runtime**: `llama.cpp b12973 (CUDA 12.8)` · `unsloth/Qwen4-35B-A3B-GGUF (UD-IQ2_XXS + Engram IQ4_NL)`
 
-| Configuration | Quant & Offload | Context | Peak VRAM | Peak RSS RAM | Prefill (tok/s) | Decode (tok/s) | Notes |
+| Configuration | Quant & Offload | Filled Context | Peak VRAM | Peak RSS RAM | Prefill (tok/s) | Decode (tok/s) | Measurement |
 |---|---|---:|---:|---:|---:|---:|---|
-| MoE-Aware (All Attn/DeltaNet GPU, Routed Exps CPU, Engram NVMe) | `UD-IQ2_XXS · -ngl 99 -ot exps=CPU` | 32K | 3.73 GB | 11.74 GB | 169.8 | **37.23** | Delta VRAM +2.84 GB · Disk read 492 MB |
-| MoE-Aware Hybrid (13/41 Routed Expert Layers on GPU + Engram NVMe) | `UD-IQ2_XXS · 13/41 MoE GPU (-ot)` | 32K | 6.38 GB | 11.49 GB | 228.0 | **43.84** | Delta VRAM +5.49 GB · Disk read 11 MB |
-| MoE-Aware 128K Context (Hybrid KV Proof on 8GB GPU) | `UD-IQ2_XXS · 128K ctx · Q8_0 KV` | 128K | 5.07 GB | 11.76 GB | 160.3 | **36.02** | Delta VRAM +4.15 GB · Disk read 142 MB |
-| Naive Layer Split (-ngl 10, No -ot MoE Override) | `UD-IQ2_XXS · Naive -ngl 10` | 32K | 4.39 GB | 12.28 GB | 131.9 | **13.01** | Delta VRAM +3.49 GB · Disk read 333 MB |
+| MoE-Aware Hybrid | `UD-IQ2_XXS · 13/41 MoE GPU · Q8_0 KV` | 32,768 | 6.12 GiB | 9.49 GiB | — | **36.47** | 12 threads · 1 run, no warmup |
+| MoE-Aware Hybrid | `UD-IQ2_XXS · 13/41 MoE GPU · Q8_0 KV` | 65,536 | 6.55 GiB | 8.57 GiB | — | **26.17** | 12 threads · 1 run, no warmup |
+| All Routed Experts CPU | `UD-IQ2_XXS · -ngl 99 -ot exps=CPU · Q8_0 KV` | 131,072 | 4.85 GiB | 11.42 GiB | — | **19.35** | 12 threads · 1 run, no warmup |
+| Optimized MoE-Aware Hybrid | `UD-IQ2_XXS · 13/41 MoE GPU · Q8_0 KV` | 131,072 | 7.43 GiB | 11.46 GiB | **851.64** | **22.13** | 16 threads · 3 runs + warmup |
+
+Decode uses `llama-bench -d <filled depth> -p 0 -n 128`; the 128 output tokens bring the total context to the value shown. Prefill is measured independently with `-p 130944 -n 0`. These are not short-request speeds at an allocated context size. The previous table used a 163-token prompt for every row and has been replaced. See `bench/extreme-results-20261205/EXTREME_CONTEXT_RESULTS.md` and `bench/optimization-results-20261205/` for raw logs and telemetry.
+
+The calculator's decode estimate is now calibrated against the cold-run filled-context curve at 4K/32K/64K/128K instead of the withdrawn short-request numbers. The Q4 KV estimate includes the measured 64K dequantization penalty. Other GPUs/quants remain model-based estimates; results beyond 128K are labeled as extrapolations rather than measurements.
 ---
 
 ## Run Locally / Customize
@@ -63,6 +67,19 @@ git clone https://github.com/OdeenChang/qwen4-local-fit.git
 cd qwen4-local-fit
 python3 -m http.server 8000
 ```
+
+## Tests
+
+```bash
+node --experimental-default-type=module --test tests/calculator.test.mjs
+```
+
+The regression suite covers built-in and custom VRAM/RAM reserves, including the requested 3 GB VRAM scenario and finite accounting across all 21 quants.
+
+## Aggressive Launch Playbook
+
+- [72-hour product, pricing, distribution, and KPI sprint](./AGGRESSIVE_72H.md)
+- [Ready-to-adapt issue replies, product listings, service offers, and launch posts](./AGGRESSIVE_COPY.md)
 
 ## License
 
