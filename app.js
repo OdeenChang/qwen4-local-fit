@@ -22,8 +22,11 @@ export function buildLayerRangeRegex(start, end) {
   return parts.length === 1 ? parts[0] : `(${parts.join("|")})`;
 }
 
-function getReserves(vramResVal) {
-  const v = parseFloat(vramResVal);
+function getReserves({ osReserveVal, customVramReserve, customRamReserve }) {
+  if (osReserveVal === "custom") {
+    return { vram: customVramReserve, ram: customRamReserve };
+  }
+  const v = parseFloat(osReserveVal);
   if (v <= 0.7) return { vram: 0.6, ram: 3.0 };
   if (v <= 1.3) return { vram: 1.2, ram: 4.5 };
   return { vram: 2.0, ram: 6.0 };
@@ -42,7 +45,7 @@ export function evaluateConfig(state, quant) {
     unified, vramGB, ramGB, osReserveVal, storageType, ctx, kvType, offloadMode,
     engramId, engramSsd, vision, mtp, moeCacheMiB = 0, fitTargetMiB = 512
   } = state;
-  const reserves = getReserves(osReserveVal);
+  const reserves = getReserves(state);
   const engram = getSelectedEngram(quant, engramId);
 
   // Hybrid Attention KV + Gated DeltaNet SSM state
@@ -88,7 +91,8 @@ export function evaluateConfig(state, quant) {
     nglFlag = 99;
     if (!engramSsd) otFlag = "";
     const totalUsed = gpuNonExp + gpuRouted + gpuCache + gpuExtra + cpuEngram;
-    const headroom = wiredLimit - totalUsed;
+    const ramBudget = ramGB - (osReserveVal === "custom" ? reserves.ram : 2.0);
+    const headroom = Math.min(wiredLimit, ramBudget) - totalUsed;
 
     const ramBW = state.gpuBW || 400;
     const activeBytesGB = (quant.nonExpGB + 0.32) + quant.routedExpsGB * (8 / 256) * 1.35 + 0.08;
@@ -97,9 +101,9 @@ export function evaluateConfig(state, quant) {
     const estTokS = Math.max(0.5, 1000 / msPerTok) * (mtp ? 1.45 : 1.0);
 
     let status = "ok", label = "FITS (UNIFIED)", desc = "";
-    if (totalUsed > ramGB - 2.0) {
+    if (totalUsed > ramBudget) {
       status = "oom"; label = "OOM";
-      desc = `Requires ${totalUsed.toFixed(1)} GB resident memory, exceeding ${ramGB} GB unified pool. Pick a smaller quant or enable Engram SSD lazy-load.`;
+      desc = `Requires ${totalUsed.toFixed(1)} GB resident memory, exceeding the ${Math.max(0, ramBudget).toFixed(1)} GB available after the unified memory reserve. Pick a smaller quant or enable Engram SSD lazy-load.`;
     } else if (headroom < 0) {
       status = "tight"; label = "TIGHT (SWAP RISK)";
       desc = `Uses ${totalUsed.toFixed(1)} GB against ~${wiredLimit.toFixed(1)} GB macOS wired GPU ceiling. Raise wired limit or drop 1 quant step.`;
@@ -125,7 +129,7 @@ export function evaluateConfig(state, quant) {
   const usableVram = Math.max(0, vramGB - reserves.vram);
   const usableRam = Math.max(0, ramGB - reserves.ram);
 
-  if (vramGB <= 0) {
+  if (usableVram === 0) {
     // CPU-Only
     cpuNonExp = nonExpTotal;
     cpuRouted = quant.routedExpsGB;
@@ -344,7 +348,10 @@ export function evaluateConfig(state, quant) {
   const ramOverflow = ramTotalUsed - ramGB;
   const vramOverflow = vramGB > 0 ? vramTotalUsed - vramGB : 0;
 
-  if (ramOverflow > 0.5 || vramOverflow > 0.4) {
+  if (vramGB > 0 && reserves.vram > vramGB) {
+    status = "oom"; label = "VRAM RESERVE EXCEEDS CAPACITY";
+    desc = `The ${reserves.vram} GB reserve exceeds the ${vramGB} GB GPU capacity. Lower the VRAM reserve.`;
+  } else if (ramOverflow > 0.5 || vramOverflow > 0.4) {
     status = "oom"; label = "OOM / SWAP THRASH";
     desc = ramOverflow > 0.5
       ? `Needs ${ramModelUsed.toFixed(1)} GB RAM (+${reserves.ram.toFixed(1)} GB OS = ${ramTotalUsed.toFixed(1)} GB > ${ramGB} GB). Lower quant or enable Engram SSD lazy-load.`
@@ -355,8 +362,8 @@ export function evaluateConfig(state, quant) {
       ? `Dynamic MoE GPU cache (${effectiveMoeCacheMiB} MiB) + ${ramModelUsed.toFixed(1)} GB in RAM. Close browser tabs or raise --fit-target to avoid swap thrashing.`
       : `Fits ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU and ${ramModelUsed.toFixed(1)} GB in RAM. Close browser tabs to avoid swap thrashing.`;
   } else if (cpuRouted > 0.05 || cpuNonExp > 0.05) {
-    status = "hybrid"; label = vramGB > 0 ? "HYBRID GPU + RAM + SSD" : "CPU + NVMe SSD";
-    desc = vramGB > 0
+    status = "hybrid"; label = usableVram > 0 ? "HYBRID GPU + RAM + SSD" : "CPU + NVMe SSD";
+    desc = usableVram > 0
       ? (offloadMode === "moe_cache"
           ? `All 40 attention/DeltaNet layers on GPU + ${effectiveMoeCacheMiB} MiB dynamic --moe-cache-mib LRU expert cache; ${cpuRouted.toFixed(1)} GB routed experts in RAM; ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`
           : `All 40 attention/DeltaNet layers + ${gpuRoutedLayers}/${nLayers} routed expert layers on GPU; ${cpuRouted.toFixed(1)} GB routed experts in RAM; ${engram.gb.toFixed(1)} GB Engram lazy-loaded on NVMe.`)
@@ -488,6 +495,8 @@ const state = {
   gpuBW: 384,
   ramBW: 68,
   osReserveVal: "1.2",
+  customVramReserve: 1.2,
+  customRamReserve: 4.5,
   storageType: "nvme4",
   quantId: "unsloth:UD-IQ2_XXS",
   engramId: "bundled",
@@ -597,7 +606,25 @@ function initUI() {
   $("unifiedCheck").addEventListener("change", (e) => { state.unified = e.target.checked; state.presetId = ""; syncControlsFromState(); update(); });
   $("vramRange").addEventListener("input", (e) => { state.vramGB = +e.target.value; state.gpuBW = 0; state.presetId = ""; syncControlsFromState(); update(); });
   $("ramRange").addEventListener("input", (e) => { state.ramGB = +e.target.value; state.ramBW = 0; state.presetId = ""; syncControlsFromState(); update(); });
-  $("osReserve").addEventListener("change", (e) => { state.osReserveVal = e.target.value; update(); });
+  $("osReserve").addEventListener("change", (e) => {
+    state.osReserveVal = e.target.value;
+    syncControlsFromState();
+    update();
+  });
+  for (const id of ["customVramReserve", "customRamReserve"]) {
+    const input = $(id);
+    input.addEventListener("input", () => {
+      if (input.validity.valid && Number.isFinite(input.valueAsNumber)) {
+        state[id] = input.valueAsNumber;
+        update();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
+        input.value = state[id];
+      }
+    });
+  }
   $("storageType").addEventListener("change", (e) => { state.storageType = e.target.value; update(); });
   $("quantSelect").addEventListener("change", (e) => { state.quantId = e.target.value; update(); });
   $("engramSelect").addEventListener("change", (e) => { state.engramId = e.target.value; update(); });
@@ -637,6 +664,9 @@ function syncControlsFromState() {
   $("ramVal").textContent = `${state.ramGB} GB`;
   $("ramLabel").textContent = state.unified ? "Unified Memory" : "System RAM";
   $("vramField").style.display = state.unified ? "none" : "block";
+  $("customReserveFields").hidden = state.osReserveVal !== "custom";
+  $("customVramReserveField").hidden = state.unified || state.vramGB === 0;
+  $("customRamReserveLabel").textContent = state.unified ? "Unified memory reserve (GB)" : "RAM reserve (GB)";
   $("archModeBadge").textContent = state.unified ? "Unified Pool" : "Discrete 3-Tier";
   $("quantSelect").value = state.quantId;
   $("engramSelect").value = state.engramId;
