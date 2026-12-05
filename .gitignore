@@ -8,3 +8,6 @@ bench/results/_nvme_probe.bin
 *.tmp
 .DS_Store
 __pycache__/
+
+# Local benchmark artifacts (raw logs/telemetry stay out of the repo)
+pro/smoke-*/

@@ -59,8 +59,8 @@
 - [x] 增加 5 个回归测试与浏览器初始渲染 smoke test。
 - [x] 把页脚“zero tracking”改为如实披露 GoatCounter。
 - [ ] 发布后在 Issue #1 留实现说明；以后**先上线验证，再关闭 Issue**。
-- [ ] 给 `Copy command / Kit click / Cloud click / Service click` 分别建 GoatCounter 事件。
-- [ ] RunPod 未拿到返佣链接前，明确标为普通链接；不伪装成已变现。
+- [x] 给 `Copy command / Kit click / Cloud click` 分别建 GoatCounter 事件（`copy-cmdServe`、`kit-click`、`cloud-runpod` 等；Service click 等服务入口上线后再加）。
+- [x] RunPod / OpenRouter 未拿到返佣链接前，明确标为普通链接（`affiliate: false`，不再带 `rel="sponsored"`）；Vast.ai 保持返佣标记。
 
 ### P0B：做真正能收 `$19` 的 Pro Pack（当天完成）
 
@@ -72,6 +72,16 @@
 4. 生成一个可分享的 HTML 报告与原始 CSV；短上下文探针不得标成“已填满 128K”。
 5. 内置 RTX 5060、RX 6800 社区实测预设；社区数据明确署名并标 `community-reported`。
 6. 用一台干净环境跑通 Quick Start，失败就修，不带病上架。
+
+**2026-12-05 本地构建结果：** `pro/` 已完成 v1.1.0，9/9 单元测试通过，干净解压后 Quick Start 通过。三模式 smoke（static / cpu_moe / fit，4K 填充上下文，RTX 5060 8GB + 14GB RAM，`--os-vram 2.0`）6/6 全部 completed，backends 均为 CUDA：
+
+| 模式 | Prefill tok/s | Decode tok/s | Peak VRAM MiB | Peak RSS MiB |
+|---|---:|---:|---:|---:|
+| static `-ot` | 598.27 | **40.35** | 6,545 | 10,127 |
+| cpu_moe `-ncmoe` | 224.00 | 28.45 | 4,387 | 11,423 |
+| fit `-fitt 640` | **734.54** | 36.35 | 7,123 | 12,021 |
+
+并新增 GPU backend 校验：CUDA 构建缺少 `libcudart` 会静默退到 CPU，现在会自动加载同级 `cudart-*` 目录并在仅加载 CPU backend 时把结果标为 failed，避免把 CPU 数字当 GPU 实测发布。新增 `serve` 子命令（`--mode fit --fit-target 256` 即 aggressive 启动配置）与精确逐层切分（`layer_routed.json` + `--safety-margin 0.75`），避免生成实测会 OOM 的 14/41 @128K 配置。可售包：`/home/odeen/桌面/Qwen4_Benchmark_Pro_Pack_v1.1.0.zip`（尚未上架）。
 
 ### P0C：服务入口直接挂在高意图时刻
 

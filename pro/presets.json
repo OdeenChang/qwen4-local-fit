@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "presets": [
+    {
+      "id": "rtx-5060-laptop-8gb-iq2-xxs-128k",
+      "status": "measured-on-maintainer-machine",
+      "hardware": "RTX 5060 Laptop, 8 GiB VRAM; 14 GiB system RAM",
+      "runtime": "llama.cpp b12973, CUDA",
+      "model": "Qwen4-35B-A3B-UD-IQ2_XXS (two GGUF shards)",
+      "settings": {
+        "gpu_expert_layers": 13,
+        "physical_qwen_layers": 40,
+        "threads": 16,
+        "kv_type": "q8_0",
+        "lazy_mode": "auto",
+        "batch": 2048,
+        "ubatch": 512
+      },
+      "measurements": [
+        {
+          "context_tokens": 131072,
+          "mode": "static",
+          "decode_tok_s": 22.128262,
+          "prefill_tok_s": 851.638386,
+          "peak_gpu_used_mib": 7587,
+          "peak_process_rss_mib": 11733,
+          "repetitions": 3,
+          "warmup": true
+        }
+      ],
+      "cautions": [
+        "Prefill and decode were separate llama-bench tests; do not combine their tok/s values.",
+        "The machine had only about 95-119 MiB free VRAM in a cold 128K run. Other GPU applications can cause OOM.",
+        "Q4_0 KV was slower than Q8_0 in the measured 64K test; it is not a default speed recommendation.",
+        "This preset does not claim support for desktop RTX 5060 variants, other drivers, or other llama.cpp builds."
+      ],
+      "source": "bench/optimization-results-20261205/OPTIMIZATION_RESULTS.md"
+    }
+  ]
+}

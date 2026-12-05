@@ -3,6 +3,18 @@ import { SITE_CONFIG } from "./config.js";
 
 const $ = (id) => document.getElementById(id);
 
+// GoatCounter event helper. Pageviews are already counted by count.js;
+// these named events make the funnel measurable without cookies.
+function trackEvent(name, title) {
+  try {
+    if (window.goatcounter && typeof window.goatcounter.count === "function") {
+      window.goatcounter.count({ path: name, title: title || name, event: true });
+    }
+  } catch (_) {
+    // Analytics must never break the calculator.
+  }
+}
+
 // Build exact POSIX ERE regex matching integer range [start, end] (0 <= start <= end <= 49)
 export function buildLayerRangeRegex(start, end) {
   if (start > end) return "";
@@ -607,6 +619,17 @@ function initUI() {
     $("toolkitSub").textContent = SITE_CONFIG.toolkitCta.subtitle;
     $("toolkitBtn").textContent = SITE_CONFIG.toolkitCta.buttonText;
     $("toolkitBtn").href = SITE_CONFIG.toolkitCta.url;
+    $("toolkitBtn").addEventListener("click", () => trackEvent("kit-click", "Auto-Tuner Kit click"));
+  }
+
+  // Paid Benchmark Pro Pack CTA (only rendered when a live URL is configured)
+  if (SITE_CONFIG.proPackCta && SITE_CONFIG.proPackCta.enabled && SITE_CONFIG.proPackCta.url) {
+    $("proPackCard").style.display = "block";
+    $("proPackTitle").textContent = SITE_CONFIG.proPackCta.title;
+    $("proPackSub").textContent = SITE_CONFIG.proPackCta.subtitle;
+    $("proPackBtn").textContent = SITE_CONFIG.proPackCta.buttonText;
+    $("proPackBtn").href = SITE_CONFIG.proPackCta.url;
+    $("proPackBtn").addEventListener("click", () => trackEvent("pro-click", "Pro Pack click"));
   }
 
   // Optional zero-cookie GoatCounter analytics
@@ -664,7 +687,8 @@ function initUI() {
     a.className = "cloud-card";
     a.href = c.url;
     a.target = "_blank";
-    a.rel = "sponsored noopener noreferrer";
+    a.rel = (c.affiliate === false ? "noopener noreferrer" : "sponsored noopener noreferrer");
+    a.addEventListener("click", () => trackEvent("cloud-" + key, "Cloud outbound: " + c.name));
     a.innerHTML = `
       <div class="cloud-head"><span>${c.name}</span><span class="cloud-badge">${c.badge}</span></div>
       <p class="cloud-desc">${c.desc}</p>
@@ -720,6 +744,7 @@ function initUI() {
     btn.addEventListener("click", async () => {
       const text = $(btn.dataset.copy).textContent;
       await navigator.clipboard.writeText(text);
+      trackEvent("copy-" + btn.dataset.copy, "Copy: " + btn.dataset.copy);
       const orig = btn.textContent;
       btn.textContent = "Copied!";
       setTimeout(() => (btn.textContent = orig), 1400);

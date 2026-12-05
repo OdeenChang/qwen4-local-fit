@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Qwen4-35B-A3B Local Auto-Tuner & Hardware Probe (v2.1)
+Qwen4-35B-A3B Local Auto-Tuner & Hardware Probe (v2.2)
 Zero external dependencies (Python 3.8+ stdlib only).
 
 Detects your GPU VRAM (NVIDIA / AMD / Apple Silicon), usable System RAM,
@@ -16,12 +16,39 @@ Usage:
   python3 qwen4_auto_tuner.py --vram 16 --ram 32 --quant UD-Q4_K_XL
 """
 import argparse
+import json
 import os
+from pathlib import Path
 import platform
 import re
 import shutil
 import subprocess
 import sys
+
+# Exact per-layer routed-expert sizes, generated from data.js.  Average-size
+# math over-packs the 8 GB RTX 5060 (19 layers at 32K) and proposes the
+# 14/41 split at 128K that was measured to CUDA-OOM.
+LAYER_ROUTED = {}
+try:
+    with open(Path(__file__).resolve().parent / "layer_routed.json", encoding="utf-8") as _handle:
+        LAYER_ROUTED = json.load(_handle)
+except (OSError, ValueError):
+    LAYER_ROUTED = {}
+
+
+def layer_sizes_for(quant):
+    sizes = LAYER_ROUTED.get(quant["name"])
+    if sizes and len(sizes) == quant["n_layers"]:
+        return sizes
+    return [quant["routed"] / quant["n_layers"]] * quant["n_layers"]
+
+
+def normalize_quant_name(name):
+    value = name.strip().lower()
+    if value.startswith("ud-"):
+        value = value[3:]
+    return value.replace("-", "_")
+
 
 # Exact parsed tensor breakdown (GB) from official unsloth/Qwen4-35B-A3B-GGUF headers
 QUANTS = [
@@ -134,7 +161,7 @@ def build_layer_regex(start, end):
     return parts[0] if len(parts) == 1 else f"({'|'.join(parts)})"
 
 
-def pick_best_quant(vram_gb, ram_gb, unified, ctx, kv, os_vram_res, os_ram_res):
+def pick_best_quant(vram_gb, ram_gb, unified, ctx, kv, os_vram_res, os_ram_res, safety_margin=0.0):
     kv_gb = (ctx * KV_BYTES_PER_TOK[kv]) / 1e9 + DELTANET_STATE_GB
     buf_gb = 0.55 if ctx <= 32768 else (0.85 if ctx <= 131072 else 1.25)
     usable_vram = max(0.0, vram_gb - os_vram_res)
@@ -147,7 +174,7 @@ def pick_best_quant(vram_gb, ram_gb, unified, ctx, kv, os_vram_res, os_ram_res):
                 best = q
         else:
             base_gpu = q["non_exp"] + kv_gb + buf_gb
-            rem_vram = max(0.0, usable_vram - base_gpu)
+            rem_vram = max(0.0, usable_vram - base_gpu - max(0.0, safety_margin))
             gpu_routed = min(q["routed"], rem_vram)
             cpu_routed = max(0.0, q["routed"] - gpu_routed)
             ram_need = cpu_routed + 0.35  # + Engram hot page cache
@@ -166,6 +193,8 @@ def main():
     ap.add_argument("--mtp", action="store_true", help="Enable MTP speculative decoding (--spec-type draft-mtp)")
     ap.add_argument("--os-vram", type=float, default=1.2, help="Desktop VRAM reserve in GB (default: 1.2)")
     ap.add_argument("--os-ram", type=float, default=3.5, help="OS RAM reserve in GB (default: 3.5)")
+    ap.add_argument("--safety-margin", type=float, default=0.75,
+                    help="Extra VRAM kept free for CUDA context/driver/batch scratch in GB (default: 0.75)")
     args = ap.parse_args()
 
     hw = detect_hardware()
@@ -174,9 +203,13 @@ def main():
     unified = hw["unified"] and args.vram is None
     threads = max(4, min(16, hw["cpu_threads"] // 2))
 
-    best_q, kv_gb, buf_gb = pick_best_quant(vram_gb, ram_gb, unified, args.ctx, args.kv, args.os_vram, args.os_ram)
+    best_q, kv_gb, buf_gb = pick_best_quant(
+        vram_gb, ram_gb, unified, args.ctx, args.kv,
+        args.os_vram, args.os_ram, args.safety_margin,
+    )
     if args.quant:
-        matches = [q for q in QUANTS if q["name"].lower() == args.quant.lower()]
+        wanted = normalize_quant_name(args.quant)
+        matches = [q for q in QUANTS if normalize_quant_name(q["name"]) == wanted]
         if not matches:
             sys.exit(f"Unknown quant '{args.quant}'. Choices: {', '.join(q['name'] for q in QUANTS)}")
         q = matches[0]
@@ -187,20 +220,32 @@ def main():
     usable_vram = max(0.0, vram_gb - args.os_vram)
     base_gpu = q["non_exp"] + kv_gb + buf_gb
     rem_vram = max(0.0, usable_vram - base_gpu)
-    per_layer_routed = q["routed"] / q["n_layers"]
-    gpu_routed_layers = min(q["n_layers"], int(rem_vram / per_layer_routed)) if not unified else q["n_layers"]
+    safety = max(0.0, args.safety_margin)
+    rem_layers = max(0.0, rem_vram - safety)
+    gpu_routed_layers = 0
+    gpu_routed_gb = 0.0
+    if unified:
+        gpu_routed_layers = q["n_layers"]
+        gpu_routed_gb = q["routed"]
+    else:
+        for layer_gb in layer_sizes_for(q):
+            if gpu_routed_gb + layer_gb > rem_layers:
+                break
+            gpu_routed_gb += layer_gb
+            gpu_routed_layers += 1
 
     dyn_cache_mib = min(4096, max(0, int(((rem_vram - 0.75) * 1024) // 256) * 256))
     fit_cache_mib = min(2048, max(0, int(((rem_vram - 0.625) * 0.45 * 1024) // 256) * 256))
     mtp_str = " --spec-type draft-mtp --spec-draft-n-max 2" if args.mtp else ""
 
     print("=" * 78)
-    print(" Qwen4-35B-A3B Local Auto-Tuner (v2.1) — https://odeenchang.github.io/qwen4-local-fit/")
+    print(" Qwen4-35B-A3B Local Auto-Tuner (v2.2) — https://odeenchang.github.io/qwen4-local-fit/")
     print("=" * 78)
     print(f" Detected Hardware : {hw['gpu_name']} | VRAM={vram_gb:.1f} GB | RAM={ram_gb:.1f} GB | Threads={hw['cpu_threads']}")
     print(f" Selected Quant    : {q['name']} (Backbone {q['backbone']:.2f} GB = Non-Exp {q['non_exp']:.2f}G + Routed {q['routed']:.2f}G)")
     print(f" Engram (NVMe)     : {q['engram']:.2f} GB ({q['engram_type']}, lazy-loaded via --lazy-mode auto)")
     print(f" Hybrid KV + SSM   : {kv_gb*1024:.0f} MB at {args.ctx//1024}K ({args.kv.upper()}) — 30 DeltaNet + 10 QSA layers")
+    print(f" Safety margin     : {safety:.2f} GB beyond the desktop reserve (CUDA context + batch scratch)")
     print("=" * 78)
 
     print("\n[0] Download exact files (Hugging Face CLI):")
