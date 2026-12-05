@@ -22,14 +22,81 @@ export function buildLayerRangeRegex(start, end) {
   return parts.length === 1 ? parts[0] : `(${parts.join("|")})`;
 }
 
-function getReserves({ osReserveVal, customVramReserve, customRamReserve }) {
-  if (osReserveVal === "custom") {
-    return { vram: customVramReserve, ram: customRamReserve };
+export function getReserves(vramResVal, state = {}) {
+  if (vramResVal === "custom") {
+    const nonNegative = (value) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    };
+    return {
+      vram: nonNegative(state.customVramReserveGB),
+      ram: nonNegative(state.customRamReserveGB)
+    };
   }
-  const v = parseFloat(osReserveVal);
+  const v = parseFloat(vramResVal);
   if (v <= 0.7) return { vram: 0.6, ram: 3.0 };
   if (v <= 1.3) return { vram: 1.2, ram: 4.5 };
   return { vram: 2.0, ram: 6.0 };
+}
+
+export const DECODE_CALIBRATION = {
+  // Total filled context (including 128 generated tokens), measured with
+  // llama-bench -d on RTX 5060 Laptop + i7-14650HX, 13/41 MoE layers on GPU,
+  // UD-IQ2_XXS, Q8_0 KV, 12 threads, one cold run without warmup.
+  points: [
+    { ctx: 4224, tokS: 42.8865 },
+    { ctx: 32768, tokS: 36.465041 },
+    { ctx: 65536, tokS: 26.16891 },
+    { ctx: 131072, tokS: 19.443224 }
+  ],
+  // Conservative joint fit for the existing bandwidth/offload model at the
+  // measured depths. Other GPUs and quants remain estimates, not measurements.
+  discreteScale: 0.69,
+  // At filled 64K, Q4_0 KV measured 15.135412 vs Q8_0 26.16891 tok/s.
+  q4At64kTokS: 15.135412
+};
+
+export function getContextDecodeFactor(ctx, kvType = "q8_0") {
+  const points = DECODE_CALIBRATION.points;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const firstMs = 1000 / first.tokS;
+  const safeCtx = Number.isFinite(ctx) ? Math.max(1, ctx) : last.ctx;
+  let referenceMs;
+
+  if (safeCtx <= first.ctx) {
+    referenceMs = firstMs;
+  } else if (safeCtx >= last.ctx) {
+    const previous = points[points.length - 2];
+    const slopeMsPerToken = ((1000 / last.tokS) - (1000 / previous.tokS)) / (last.ctx - previous.ctx);
+    referenceMs = (1000 / last.tokS) + (safeCtx - last.ctx) * slopeMsPerToken;
+  } else {
+    for (let i = 1; i < points.length; i++) {
+      const right = points[i];
+      if (safeCtx <= right.ctx) {
+        const left = points[i - 1];
+        const fraction = (safeCtx - left.ctx) / (right.ctx - left.ctx);
+        referenceMs = (1000 / left.tokS) + fraction * ((1000 / right.tokS) - (1000 / left.tokS));
+        break;
+      }
+    }
+  }
+
+  // Q4's slower dequantization affected the context-dependent portion in the
+  // 64K A/B run. Scale that overhead rather than penalizing short contexts.
+  if (kvType === "q4_0") {
+    const q8At64kMs = 1000 / points[2].tokS;
+    const q4At64kMs = 1000 / DECODE_CALIBRATION.q4At64kTokS;
+    const q4AttentionScale = (q4At64kMs - firstMs) / (q8At64kMs - firstMs);
+    referenceMs = firstMs + (referenceMs - firstMs) * q4AttentionScale;
+  }
+
+  return Math.max(0.01, Math.min(1, firstMs / referenceMs));
+}
+
+function getSpeedBasis(ctx, kvType) {
+  if (ctx > 131072) return ">128K extrapolation";
+  return kvType === "q8_0" ? "Filled-context calibrated" : "Filled-context estimate";
 }
 
 function getSelectedEngram(quant, engramId) {
@@ -45,7 +112,7 @@ export function evaluateConfig(state, quant) {
     unified, vramGB, ramGB, osReserveVal, storageType, ctx, kvType, offloadMode,
     engramId, engramSsd, vision, mtp, moeCacheMiB = 0, fitTargetMiB = 512
   } = state;
-  const reserves = getReserves(state);
+  const reserves = getReserves(osReserveVal, state);
   const engram = getSelectedEngram(quant, engramId);
 
   // Hybrid Attention KV + Gated DeltaNet SSM state
@@ -98,7 +165,9 @@ export function evaluateConfig(state, quant) {
     const activeBytesGB = (quant.nonExpGB + 0.32) + quant.routedExpsGB * (8 / 256) * 1.35 + 0.08;
     const ssdPenaltyMs = engramSsd ? (storageType === "nvme4" ? 2.5 : storageType === "nvme3" ? 5 : 18) : 0;
     const msPerTok = (activeBytesGB / ramBW) * 1000 * 1.45 + ssdPenaltyMs;
-    const estTokS = Math.max(0.5, 1000 / msPerTok) * (mtp ? 1.45 : 1.0);
+    const contextFactor = getContextDecodeFactor(ctx, kvType);
+    const estTokS = Math.max(0.5, (1000 / msPerTok) * contextFactor) * (mtp ? 1.45 : 1.0);
+    const speedBasis = getSpeedBasis(ctx, kvType);
 
     let status = "ok", label = "FITS (UNIFIED)", desc = "";
     if (totalUsed > ramBudget) {
@@ -120,7 +189,7 @@ export function evaluateConfig(state, quant) {
       gpuNonExp, gpuRouted, gpuCache, gpuExtra,
       cpuNonExp: 0, cpuRouted: 0, cpuCache: 0, cpuExtra: 0, cpuEngram,
       cacheGB, kvGB, ssmGB, denseEquivKvGB, engram,
-      gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB: 0, useFitMode: false, estTokS,
+      gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB: 0, useFitMode: false, estTokS, contextFactor, speedBasis,
       totalDownloadGB: quant.backboneGB + engram.gb + visionGB + extraMtpGB
     };
   }
@@ -317,8 +386,9 @@ export function evaluateConfig(state, quant) {
   const ramModelUsed = cpuNonExp + cpuRouted + cpuCache + cpuExtra + cpuEngram;
   const ramTotalUsed = ramModelUsed + reserves.ram;
 
-  // Bandwidth-based decode tok/s estimate (calibrated against live RTX 5060 8GB + i7-14650HX + NVMe runs:
-  // 13/41 MoE GPU => 43.8 tok/s, 0/41 MoE GPU => 37.2 tok/s, Naive -ngl 10 => 13.0 tok/s)
+  // Bandwidth/offload model corrected against actual filled-context runs.
+  // The old calibration used 163-token prompts and substantially overestimated
+  // long-context decode. Apply the measured 4K-128K decay after placement costs.
   const gpuBW = state.gpuBW || (vramGB >= 32 ? 1500 : vramGB >= 24 ? 950 : vramGB >= 16 ? 640 : vramGB >= 12 ? 450 : 360);
   const ramBW = state.ramBW || (ramGB >= 64 ? 80 : 65);
   let effectiveCpuRouted = cpuRouted;
@@ -340,7 +410,10 @@ export function evaluateConfig(state, quant) {
   const cpuMs = ((cpuNonExpRead * 2.9 + cpuRoutedRead * 1.45) / ramBW) * 1000 + (cpuCache > 0 ? 4.0 : 0);
   const pciOverheadMs = (effectiveGpuRouted > 0 && effectiveCpuRouted > 0) ? 1.8 : 0;
   const ssdPenaltyMs = engramSsd ? (storageType === "nvme4" ? 1.8 : storageType === "nvme3" ? 4.5 : 18.0) : 0;
-  let estTokS = 1000 / Math.max(4, gpuMs + cpuMs + pciOverheadMs + ssdPenaltyMs);
+  const bandwidthTokS = 1000 / Math.max(4, gpuMs + cpuMs + pciOverheadMs + ssdPenaltyMs);
+  const contextFactor = getContextDecodeFactor(ctx, kvType);
+  let estTokS = bandwidthTokS * DECODE_CALIBRATION.discreteScale * contextFactor;
+  const speedBasis = getSpeedBasis(ctx, kvType);
   if (mtp) estTokS *= (state.mtpDraftMax >= 3 && effectiveCpuRouted < 0.1) ? 1.45 : 1.35;
 
   // Verdict
@@ -381,7 +454,7 @@ export function evaluateConfig(state, quant) {
     gpuNonExp, gpuRouted, gpuCache, gpuExtra,
     cpuNonExp, cpuRouted, cpuCache, cpuExtra, cpuEngram,
     cacheGB, kvGB, ssmGB, denseEquivKvGB, engram,
-    gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB, useFitMode, estTokS,
+    gpuRoutedLayers, nLayers, nglFlag, otFlag, effectiveMoeCacheMiB, useFitMode, estTokS, contextFactor, speedBasis,
     totalDownloadGB: quant.backboneGB + engram.gb + visionGB + extraMtpGB
   };
 }
@@ -495,8 +568,8 @@ const state = {
   gpuBW: 384,
   ramBW: 68,
   osReserveVal: "1.2",
-  customVramReserve: 1.2,
-  customRamReserve: 4.5,
+  customVramReserveGB: 3,
+  customRamReserveGB: 6,
   storageType: "nvme4",
   quantId: "unsloth:UD-IQ2_XXS",
   engramId: "bundled",
@@ -611,17 +684,18 @@ function initUI() {
     syncControlsFromState();
     update();
   });
-  for (const id of ["customVramReserve", "customRamReserve"]) {
+  for (const [id, key] of [["customVramReserve", "customVramReserveGB"], ["customRamReserve", "customRamReserveGB"]]) {
     const input = $(id);
     input.addEventListener("input", () => {
       if (input.validity.valid && Number.isFinite(input.valueAsNumber)) {
-        state[id] = input.valueAsNumber;
+        state[key] = input.valueAsNumber;
+        state.presetId = "";
         update();
       }
     });
     input.addEventListener("blur", () => {
       if (!input.validity.valid || !Number.isFinite(input.valueAsNumber)) {
-        input.value = state[id];
+        input.value = state[key];
       }
     });
   }
@@ -664,10 +738,15 @@ function syncControlsFromState() {
   $("ramVal").textContent = `${state.ramGB} GB`;
   $("ramLabel").textContent = state.unified ? "Unified Memory" : "System RAM";
   $("vramField").style.display = state.unified ? "none" : "block";
-  $("customReserveFields").hidden = state.osReserveVal !== "custom";
+  const customReserve = state.osReserveVal === "custom";
+  $("customReserveFields").hidden = !customReserve;
   $("customVramReserveField").hidden = state.unified || state.vramGB === 0;
   $("customRamReserveLabel").textContent = state.unified ? "Unified memory reserve (GB)" : "RAM reserve (GB)";
+  $("customReserveHint").hidden = !customReserve;
   $("archModeBadge").textContent = state.unified ? "Unified Pool" : "Discrete 3-Tier";
+  $("osReserve").value = state.osReserveVal;
+  $("customVramReserve").value = state.customVramReserveGB;
+  $("customRamReserve").value = state.customRamReserveGB;
   $("quantSelect").value = state.quantId;
   $("engramSelect").value = state.engramId;
   $("offloadMode").value = state.offloadMode;
@@ -704,7 +783,7 @@ function renderBenchmarks() {
   $("benchSummaryText").innerHTML =
     `Hardware: <strong>${b.hardware}</strong> · Runtime: <code>${b.llamaBuild}</code>. ` +
     (b.rows.length > 0
-      ? `All measurements captured with live <code>nvidia-smi</code> + <code>/proc/meminfo</code> + <code>llama-bench</code> telemetry.`
+      ? `Decode is measured after filling the stated context with <code>llama-bench -d</code>; prefill is a separate <code>-p</code> test. Telemetry: <code>nvidia-smi</code> + <code>/proc</code>. Short-request allocation probes have been removed.`
       : `Live RTX 5060 8GB + 14 GiB RAM + NVMe benchmark telemetry is being collected and will populate here.`);
   const tbody = $("benchBody");
   tbody.innerHTML = "";
@@ -713,7 +792,7 @@ function renderBenchmarks() {
     $("benchStatusPill").textContent = "Benchmark Ready";
     return;
   }
-  $("benchStatusPill").textContent = `${b.rows.length} Verified Live Runs`;
+  $("benchStatusPill").textContent = "Filled-Context Measurements";
   for (const row of b.rows) {
     const tr = document.createElement("tr");
     tr.innerHTML = `
@@ -774,7 +853,7 @@ function update() {
   $("kpiKvSub").textContent = `${(res.kvGB * 1024).toFixed(0)} MB QSA KV + ${QWEN4_ARCH.recurrentStateMBPerSlot} MB DeltaNet`;
 
   $("kpiSpeed").textContent = res.status === "oom" ? "OOM" : `~${res.estTokS.toFixed(1)} tok/s`;
-  $("kpiSpeedSub").textContent = res.status === "oom" ? "Will crash or thrash swap" : `Download: ${res.totalDownloadGB.toFixed(1)} GB total`;
+  $("kpiSpeedSub").textContent = res.status === "oom" ? "Will crash or thrash swap" : `${res.speedBasis} · Download: ${res.totalDownloadGB.toFixed(1)} GB total`;
 
   // 3-Tier Memory Bars
   $("tierVramBlock").style.display = res.unified ? "none" : "block";
@@ -875,4 +954,4 @@ function update() {
   }
 }
 
-initUI();
+if (typeof document !== "undefined") initUI();
