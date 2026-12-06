@@ -2151,10 +2151,10 @@ export const QUANTS = [
 ];
 
 // Real measured RTX 5060 Laptop 8GB + 14GiB usable RAM + Samsung PM9C1a NVMe benchmark results
-// (Populated from live llama.cpp b12973 CUDA 12.8 runs)
+// (Populated from live llama.cpp b12973 CUDA 12.8 and Strata 0.1.75.1 CUDA 13 runs)
 export const REAL_BENCHMARKS = {
   "hardware": "NVIDIA GeForce RTX 5060 Laptop GPU (8 GB VRAM, GB206) + Intel Core i7-14650HX (16C/24T) + 14.0 GiB Usable RAM + SAMSUNG MZVL81T0HELB-00BTW (PM9C1a PCIe Gen4 NVMe)",
-  "llamaBuild": "llama.cpp b12973 (CUDA 12.8)",
+  "llamaBuild": "llama.cpp b12973 (CUDA 12.8) · Strata 0.1.75.1 (CUDA 13)",
   "status": "verified_live",
   "nvme": {
     "seq_write_GBs": 1.17,
@@ -2203,6 +2203,36 @@ export const REAL_BENCHMARKS = {
       "prefillTokS": "851.64",
       "decodeTokS": "22.13",
       "notes": "3 runs + warmup \u00b7 Decode: -d 130944 + 128 gen \u00b7 Prefill: -p 130944"
+    },
+    {
+      "config": "Strata 0.1.75.1 \u00b7 Short-Prompt 32K (Plain)",
+      "quantOffload": "Compact.strata (10.7 GB) \u00b7 3,729 VRAM exp \u00b7 int8 KV",
+      "ctx": "32,768",
+      "peakVram": "3.11 GiB exp (+ trunk)",
+      "peakRam": "4.89 GiB pinned exp",
+      "prefillTokS": "479 (690 @ 2K)",
+      "decodeTokS": "50.23",
+      "notes": "Warm short prompt (163 in / 127 out, NOT filled 32K) \u00b7 STRP profile \u00b7 0 SSD expert reads \u00b7 2K-prompt decode: 55.89 tok/s (32 tok)"
+    },
+    {
+      "config": "Strata 0.1.75.1 \u00b7 Short-Prompt 128K (Plain)",
+      "quantOffload": "Compact.strata (10.7 GB) \u00b7 3,559 VRAM exp \u00b7 int8 KV",
+      "ctx": "131,072",
+      "peakVram": "2.98 GiB exp (+ trunk)",
+      "peakRam": "5.02 GiB pinned exp",
+      "prefillTokS": "466",
+      "decodeTokS": "53.03",
+      "notes": "Warm short prompt (163 in / 127 out, NOT filled 128K) \u00b7 STRP profile \u00b7 0 SSD expert reads \u00b7 PLE-Q4 on NVMe"
+    },
+    {
+      "config": "Strata 0.1.75.1 \u00b7 Short-Prompt 32K + MTP (K=2)",
+      "quantOffload": "Compact.strata + MTP \u00b7 3,116 VRAM exp \u00b7 int8 KV",
+      "ctx": "32,768",
+      "peakVram": "2.64 GiB exp (+ trunk/MTP)",
+      "peakRam": "7,124 pinned exp",
+      "prefillTokS": "398",
+      "decodeTokS": "40.00",
+      "notes": "Warm short prompt (163 in / 127 out) \u00b7 2.17 tok/round \u00b7 MTP takes ~0.5 GiB VRAM on 8GB, slower than Plain (50.23 tok/s)"
     }
   ]
 };

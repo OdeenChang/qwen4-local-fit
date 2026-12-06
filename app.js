@@ -848,7 +848,7 @@ function renderBenchmarks() {
   $("benchSummaryText").innerHTML =
     `Hardware: <strong>${b.hardware}</strong> · Runtime: <code>${b.llamaBuild}</code>. ` +
     (b.rows.length > 0
-      ? `Decode is measured after filling the stated context with <code>llama-bench -d</code>; prefill is a separate <code>-p</code> test. Telemetry: <code>nvidia-smi</code> + <code>/proc</code>. Short-request allocation probes have been removed.`
+      ? `<code>llama.cpp</code> rows measure filled-context decode via <code>llama-bench -d</code> (separate <code>-p</code> prefill; telemetry: <code>nvidia-smi</code> + <code>/proc</code>). <code>Strata 0.1.75.1</code> rows are warm short-prompt runs (<code>163 in / 127 out</code>, <strong>not</strong> filled context) reporting Strata's logged VRAM/pinned-RAM expert pools.`
       : `Live RTX 5060 8GB + 14 GiB RAM + NVMe benchmark telemetry is being collected and will populate here.`);
   const tbody = $("benchBody");
   tbody.innerHTML = "";
@@ -857,7 +857,7 @@ function renderBenchmarks() {
     $("benchStatusPill").textContent = "Benchmark Ready";
     return;
   }
-  $("benchStatusPill").textContent = "Filled-Context Measurements";
+  $("benchStatusPill").textContent = "Verified Live (llama.cpp + Strata)";
   for (const row of b.rows) {
     const tr = document.createElement("tr");
     tr.innerHTML = `
