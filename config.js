@@ -20,7 +20,7 @@ export const SITE_CONFIG = {
   // Cloud GPU & API referral links (shown contextually when local hardware is tight or slow)
   affiliates: {
     runpod: {
-      name: "RunPod",
+      name: "Runpod",
       badge: "~$0.34/hr RTX 4090",
       desc: "Run Qwen4-35B-A3B Q4_K_XL or Q6_K at 85+ tok/s with zero OOM",
       url: "https://www.runpod.io/", // Direct link — replace when a referral URL is approved
@@ -47,7 +47,7 @@ export const SITE_CONFIG = {
   proPackCta: {
     enabled: true,
     title: "Qwen4 Local Benchmark Pro Pack — $19 launch",
-    subtitle: "Filled-context prefill/decode comparisons, peak VRAM/RSS telemetry, CSV + HTML reports, curated presets, and a one-command aggressive launcher. The free Auto-Tuner stays free.",
+    subtitle: "Filled-context 32K/64K/128K prefill & decode telemetry, Strata vs. llama.cpp 8GB findings, CSV + HTML reports, curated presets, and a one-command launcher. The free Auto-Tuner stays free.",
     buttonText: "Get the Pro Pack — $19",
     url: "https://ko-fi.com/s/ba9ca16126"
   },

@@ -843,13 +843,29 @@ function autoPickBestQuant() {
   update();
 }
 
-function renderBenchmarks() {
+let currentBenchFilter = "all";
+
+function renderBenchmarks(filter = currentBenchFilter) {
+  currentBenchFilter = filter;
   const b = REAL_BENCHMARKS;
   $("benchSummaryText").innerHTML =
     `Hardware: <strong>${b.hardware}</strong> · Runtime: <code>${b.llamaBuild}</code>. ` +
     (b.rows.length > 0
       ? `<code>llama.cpp</code> rows measure filled-context decode via <code>llama-bench -d</code> (separate <code>-p</code> prefill; telemetry: <code>nvidia-smi</code> + <code>/proc</code>). <code>Strata 0.1.75.1</code> rows are warm short-prompt runs (<code>163 in / 127 out</code>, <strong>not</strong> filled context) reporting Strata's logged VRAM/pinned-RAM expert pools.`
       : `Live RTX 5060 8GB + 14 GiB RAM + NVMe benchmark telemetry is being collected and will populate here.`);
+
+  const filterBar = $("benchFilterBar");
+  if (filterBar && !filterBar.dataset.wired) {
+    filterBar.dataset.wired = "1";
+    filterBar.querySelectorAll("[data-bench-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterBar.querySelectorAll("[data-bench-filter]").forEach((x) => x.classList.remove("active"));
+        btn.classList.add("active");
+        renderBenchmarks(btn.dataset.benchFilter);
+      });
+    });
+  }
+
   const tbody = $("benchBody");
   tbody.innerHTML = "";
   if (b.rows.length === 0) {
@@ -859,9 +875,15 @@ function renderBenchmarks() {
   }
   $("benchStatusPill").textContent = "Verified Live (llama.cpp + Strata)";
   for (const row of b.rows) {
+    const isStrata = row.config.toLowerCase().includes("strata");
+    if (filter === "llama" && isStrata) continue;
+    if (filter === "strata" && !isStrata) continue;
+    const badge = isStrata
+      ? `<span class="engine-badge strata">Strata · Short</span>`
+      : `<span class="engine-badge llama">llama.cpp · Filled</span>`;
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td><strong>${row.config}</strong></td>
+      <td>${badge}<strong>${row.config}</strong></td>
       <td class="mono">${row.quantOffload}</td>
       <td class="mono">${row.ctx}</td>
       <td class="mono">${row.peakVram}</td>
@@ -984,6 +1006,12 @@ function update() {
         : (state.offloadMode === "fit_auto"
             ? `<strong>Note on <code>--fit on</code>:</strong> Auto-fit packs VRAM up to <code>--fit-target</code>; keep <code>--moe-cache-mib</code> conservative (≤2048 MiB) on 16GB Vulkan GPUs, or switch to <strong>Static -ot</strong> for smoother desktop responsiveness.`
             : `Naive <code>-ngl</code> spills non-expert attention/DeltaNet layers to CPU — switch to <strong>Static -ot</strong> or <strong>Dynamic MoE Cache</strong> for 2–3× higher decode speed.`));
+
+  // Contextual Strata tip for 6-16 GB discrete GPUs
+  const strataTip = $("strataTipBox");
+  if (strataTip) {
+    strataTip.hidden = !(!state.unified && state.vramGB >= 6 && state.vramGB <= 16);
+  }
 
   // Highlight cloud card if tight/oom/slow
   $("cloudTitle").textContent = (res.status === "oom" || res.estTokS < 12)

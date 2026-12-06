@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Qwen4-35B-A3B Local Fit &amp; Offload Calculator — Exact 3-Tier VRAM / RAM / Engram SSD Planner</title>
-  <meta name="description" content="Exact GGUF tensor calculator for Qwen4-35B-A3B. Compute optimal GPU VRAM, System RAM, and Engram NVMe SSD offloading, hybrid DeltaNet+QSA KV cache size, and copy-paste llama.cpp -ot commands for 8GB–64GB hardware." />
-  <meta property="og:title" content="Qwen4-35B-A3B Local Fit &amp; Offload Calculator" />
-  <meta property="og:description" content="Byte-exact GGUF tensor planner for Qwen4-35B-A3B: Hybrid DeltaNet+QSA KV math, Engram SSD offload, and optimal MoE -ot flags for llama.cpp." />
+  <title>Qwen4-35B-A3B Local Fit &amp; Offload Calculator — llama.cpp &amp; Strata 3-Tier Planner</title>
+  <meta name="description" content="Exact GGUF tensor calculator and RTX 5060 8GB benchmarks (llama.cpp filled 128K vs Strata 0.1.75.1) for Qwen4-35B-A3B. Compute optimal GPU VRAM, System RAM, and Engram NVMe SSD offloading." />
+  <meta property="og:title" content="Qwen4-35B-A3B Local Fit &amp; Offload Calculator (llama.cpp + Strata)" />
+  <meta property="og:description" content="Byte-exact 3-tier VRAM/RAM/NVMe planner for Qwen4-35B-A3B with verified RTX 5060 8GB llama.cpp filled-context &amp; Strata 0.1.75.1 benchmarks." />
   <meta property="og:type" content="website" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -16,7 +16,7 @@
       <div>
         <div class="hero-badge-row">
           <span class="pill accent">Qwen4-35B-A3B · Apache-2.0</span>
-          <span class="pill green">v2.1 · Fixed --cpu-moe + --moe-cache-mib &amp; --fit off</span>
+          <span class="pill green">v2.2 · llama.cpp + Strata 0.1.75.1 Verified</span>
           <span class="pill purple">Parsed from 21 Official GGUF Headers</span>
         </div>
         <h1>Qwen4-35B-A3B Local Fit &amp; Offload Calculator</h1>
@@ -29,6 +29,7 @@
       <div class="hero-links">
         <a id="githubLink" class="btn" href="https://github.com/OdeenChang/qwen4-local-fit" target="_blank" rel="noopener">★ Star on GitHub</a>
         <a id="supportLink" class="btn" href="https://github.com/OdeenChang/qwen4-local-fit" target="_blank" rel="noopener">☕ Support</a>
+        <a class="btn" href="#bench-section">⚡ llama.cpp vs Strata</a>
         <a class="btn primary" href="#matrix-section">Compare All 21 Quants</a>
       </div>
     </header>
@@ -343,22 +344,14 @@
           </div>
           <pre class="cmd" id="cmdServe"></pre>
           <p class="dim" id="cmdHint" style="margin:8px 0 0; font-size:12px;"></p>
-        </div>
-
-        <!-- CLI Auto-Tuner Toolkit CTA -->
-        <div class="card" id="toolkitCard" style="display:none;">
-          <div class="card-title">
-            <span id="toolkitTitle">⚡ Qwen4 CLI Auto-Tuner Script</span>
-            <span class="pill green">Zero-Dependency Python</span>
-          </div>
-          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
-            <p class="dim" style="margin:0; font-size:13px; flex:1; min-width:220px;" id="toolkitSub"></p>
-            <a id="toolkitBtn" class="btn primary" href="#" target="_blank" rel="noopener">Download Auto-Tuner Kit</a>
+          <div class="strata-tip" id="strataTipBox" hidden>
+            <span><strong>⚡ 8–16 GB NVIDIA GPU Tip:</strong> On RTX 5060 8GB, <code>Strata 0.1.75.1</code> (<code>Compact.strata</code> + STRP hot-expert cache) hits <strong>50.2–53.0 tok/s</strong> on short prompts with <strong>0 SSD expert reads</strong> (skip MTP on 8GB — it slows decode to 40.0 tok/s).</span>
+            <a class="btn sm" href="#bench-section">See Strata Data ↓</a>
           </div>
         </div>
 
-        <!-- Paid Benchmark Pro Pack (hidden until the Ko-fi product is live) -->
-        <div class="card" id="proPackCard" style="display:none;">
+        <!-- Paid Benchmark Pro Pack (primary monetization CTA) -->
+        <div class="card pro-highlight" id="proPackCard" style="display:none;">
           <div class="card-title">
             <span id="proPackTitle">Qwen4 Local Benchmark Pro Pack</span>
             <span class="pill green">$19 launch</span>
@@ -366,6 +359,18 @@
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
             <p class="dim" style="margin:0; font-size:13px; flex:1; min-width:220px;" id="proPackSub"></p>
             <a id="proPackBtn" class="btn primary" href="#" target="_blank" rel="noopener">Get the Pro Pack</a>
+          </div>
+        </div>
+
+        <!-- CLI Auto-Tuner Toolkit CTA (free / PWYW secondary CTA) -->
+        <div class="card" id="toolkitCard" style="display:none;">
+          <div class="card-title">
+            <span id="toolkitTitle">⚡ Qwen4 CLI Auto-Tuner Script</span>
+            <span class="pill accent">Free · Zero-Dependency Python</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+            <p class="dim" style="margin:0; font-size:13px; flex:1; min-width:220px;" id="toolkitSub"></p>
+            <a id="toolkitBtn" class="btn" href="#" target="_blank" rel="noopener">Download Auto-Tuner Kit</a>
           </div>
         </div>
 
@@ -379,7 +384,7 @@
             When local offloading dips below interactive speed or hits RAM limits, spinning up an on-demand 24GB/48GB GPU or serverless API is often cheaper than upgrading RAM/GPU.
           </p>
           <div class="cloud-grid" id="cloudGrid"></div>
-          <p class="muted" style="margin:8px 0 0; font-size:11px;">Disclosure: the Vast.ai link includes referral credits; RunPod and OpenRouter are direct links with no referral attached. Referral credits help keep this calculator free and updated for new Qwen4 releases.</p>
+          <p class="muted" style="margin:8px 0 0; font-size:11px;">Disclosure: the Vast.ai link includes referral credits; Runpod and OpenRouter are direct links with no referral attached. Referral credits help keep this calculator free and updated for new Qwen4 releases.</p>
         </div>
       </main>
     </div>
@@ -389,6 +394,28 @@
       <div class="card-title">
         <span>Real Hardware Verification · RTX 5060 8GB Laptop + 14 GiB Usable RAM + NVMe</span>
         <span class="pill green" id="benchStatusPill">Measured on Real Hardware</span>
+      </div>
+      <div class="bench-highlights">
+        <div class="bench-hl">
+          <div class="bench-hl-tag strata">Strata 0.1.75.1 · Short Prompt</div>
+          <div class="bench-hl-val">53.03 <span class="bench-hl-unit">tok/s</span></div>
+          <div class="bench-hl-sub">128K int8 KV · 163 in / 127 out warm run · 3,559 VRAM experts · 0 SSD expert reads</div>
+        </div>
+        <div class="bench-hl">
+          <div class="bench-hl-tag llama">llama.cpp b12973 · Filled Context</div>
+          <div class="bench-hl-val">22.13 <span class="bench-hl-unit">tok/s</span></div>
+          <div class="bench-hl-sub">True filled 128K decode (<code>-d 130944</code>) · 851.6 tok/s prefill · 7.43 GiB peak VRAM</div>
+        </div>
+        <div class="bench-hl">
+          <div class="bench-hl-tag warn">8GB VRAM Caveat · Strata + MTP</div>
+          <div class="bench-hl-val">40.00 <span class="bench-hl-unit">tok/s</span></div>
+          <div class="bench-hl-sub">MTP (K=2) steals ~0.5 GiB VRAM from hot experts (3,116 vs 3,729) — 20% slower than Plain</div>
+        </div>
+      </div>
+      <div class="bench-filter-bar" id="benchFilterBar">
+        <button class="btn sm active" data-bench-filter="all">All Verified Runs (7)</button>
+        <button class="btn sm" data-bench-filter="llama">llama.cpp · Filled Context (4)</button>
+        <button class="btn sm" data-bench-filter="strata">Strata 0.1.75.1 · Short Prompt (3)</button>
       </div>
       <p class="dim" style="margin: 0 0 12px; font-size: 13.5px;" id="benchSummaryText"></p>
       <div class="table-wrap">
